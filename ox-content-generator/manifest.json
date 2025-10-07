@@ -1,0 +1,7 @@
+{
+  "name": "Simple Content Generator",
+  "id": "1055447336621276196",
+  "api": "1.0.0",
+  "main": "dist/main.js",
+  "editorType": ["figma"]
+}

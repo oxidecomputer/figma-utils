@@ -1,0 +1,24 @@
+{
+  "name": "ox-simple-content-generator",
+  "version": "0.1.0",
+  "description": "Generating all sorts of content based on layer labels",
+  "main": "dist/main.js",
+  "scripts": {
+    "tsc": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && vite build",
+    "dev": "./node_modules/nodemon/bin/nodemon.js -e ts  --exec \"npm run build\""
+  },
+  "author": "",
+  "license": "",
+  "devDependencies": {
+    "@figma/plugin-typings": "^1.117.1",
+    "nodemon": "^3.1.10",
+    "typescript": "^5.9.3",
+    "vite": "^7.1.9"
+  },
+  "dependencies": {
+    "@ngneat/falso": "^8.0.2",
+    "dayjs": "^1.11.18",
+    "uuid-random": "^1.3.2"
+  }
+}
