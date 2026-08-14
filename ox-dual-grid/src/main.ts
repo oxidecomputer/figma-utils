@@ -11,30 +11,15 @@ type GridMode = "Manual" | "Solve";
 interface Params {
   mode: GridMode;
   columnCount: number; // c — number of columns (12 = the classic web grid)
-  // Margin and gutter are each their own value, both counted in cells. The
-  // margin used to be a *multiple of the gutter* (m = round(marginRatio × g)),
-  // which meant changing the gutter silently moved the margin too. The column
-  // width is still not set at all — it is derived from the chosen cell size
-  // (see cellLadder).
+  // Margin and gutter are each their own value, both counted in cells, so the
+  // two can be reasoned about separately. The column width is not set at all —
+  // it is derived from the chosen cell size (see cellLadder).
   marginCells: number; // m — margin width in cells
-  /**
-   * @deprecated Frames gridded before the margin was decoupled stored it as a
-   * multiple of the gutter. Read via marginCellsOf() so they keep their margin.
-   */
-  marginRatio?: number;
   gutterMultiple: number; // g — cells per gutter (the scale)
   // Solve mode: targets the solver aims at instead of the multiples above.
   targetMarginPx: number;
   targetGutterPx: number;
   targetColumns: number; // N the solver aims at — the third Solve target
-  /**
-   * @deprecated Both were constraints standing in for the missing third target.
-   * With N asked for directly the solver needs neither, and the aspect is
-   * reported rather than enforced. Read from stored data, never applied.
-   */
-  aspectTolerance?: number;
-  /** @deprecated See aspectTolerance. */
-  minCellPx?: number;
   // Manual mode: how many cells across the frame (N), snapped to the nearest
   // reachable rung of the ladder (see cellLadder). This is the one free variable
   // in Manual, expressed as a count rather than as the resulting cell size —
@@ -42,8 +27,6 @@ interface Params {
   // cell of 9.75px, and holding N fixed keeps the grid's *structure* identical
   // across frame sizes (m, k and g are all unchanged; only the scale moves).
   cellColumns: number;
-  /** @deprecated Superseded by cellColumns; read via targetColumns(). */
-  cellSizePx?: number;
   cellAspect: number; // a
   snapRows: boolean;
   pixelPerfect: boolean;
@@ -60,9 +43,7 @@ interface Params {
   edgeCullPct: number;
   // With Snap rows + Pixel snap on, the row count may move within this % of
   // the aspect target to buy an integer row height (24 × 45 instead of
-  // 25 × 43.2 at 1920×1080). 0 keeps the natural row count. Distinct from the
-  // deprecated `aspectTolerance` below, which was a solver *constraint* in
-  // different units — this one spends aspect accuracy on a concrete purchase.
+  // 25 × 43.2 at 1920×1080). 0 keeps the natural row count.
   aspectTolPct: number;
   cellDensity: number; // 1 | 2 | 3 — cells per gutter, i.e. cell-grid fineness
   showLines: boolean; // draw the grid as real vector layers
@@ -333,9 +314,7 @@ const SOLVE_MAX_MARGIN = 24;
 const SOLVE_MAX_COLUMN = 48;
 // Relative weights when the three targets compete.
 //
-// The column count wins, and that is a deliberate reversal. The gutter used to
-// carry the highest weight because "the gutter sets the cell size" — but N sets
-// the cell size now, explicitly and by name, so that rationale is spent.
+// The column count wins: N sets the cell size, explicitly and by name.
 //
 // The two cannot both be satisfied, and it is a cliff rather than a gradient:
 // gutter = g·u = g·W/N with g a whole number, so an exact gutter exists only at
@@ -368,8 +347,7 @@ function snapUnit(value: number, pixelPerfect: boolean, tolPx: number): number {
   return Math.abs(value - snapped) <= tolPx + 1e-9 ? snapped : value;
 }
 
-// Tolerates params stored before the tolerance existed; those frames were
-// rounded unconditionally, which is exactly what the 0.5 default reproduces.
+// Tolerates stored params missing the tolerance; the 0.5 default always snaps.
 function snapToleranceOf(p: Params): number {
   return typeof p.snapTolerancePx === "number" && p.snapTolerancePx >= 0
     ? p.snapTolerancePx
@@ -393,11 +371,8 @@ function aspectTolOf(p: Params): number {
 // the solver just picks the multiples for you instead of you dialling them in.
 //
 // All three inputs are *targets*, weighted against each other — there are no
-// constraints to satisfy and so nothing to reject. An earlier version had only
-// two targets (margin and gutter) and pinned the leftover degree of freedom with
-// a cell-size floor plus an aspect tolerance: two invisible constraints standing
-// in for the third ask. Asking for the column count directly removes both, and
-// with it the whole "no fit" failure mode.
+// constraints to satisfy, so there is nothing to reject and no "no fit"
+// failure mode.
 function solveMultiples(
   W: number,
   H: number,
@@ -493,8 +468,8 @@ function edgeCullRatioOf(p: Params): number {
 }
 
 // ----- palette -------------------------------------------------------------
-// Plain literal colours. An earlier version bound these to design-system COLOR
-// variables; it never worked reliably in practice and was removed.
+// Plain literal colours. Binding these to design-system COLOR variables does
+// not work reliably in practice — see the README before attempting it.
 function hex(value: string): RGB {
   const n = parseInt(value.replace("#", ""), 16);
   return {
@@ -565,19 +540,11 @@ function pickCellOption(
   return best;
 }
 
-// The requested cell-column count, tolerating both earlier vocabularies:
-// `cellSizePx` (the slider this replaced) and `minCellPx` (the floor before
-// that). Both were cell sizes in px, and N = W/u, so they convert directly —
-// which keeps an already-gridded frame on the rung it was already on.
-function targetColumns(p: Params, W: number): number {
+// The requested cell-column count.
+function targetColumns(p: Params): number {
   if (typeof p.cellColumns === "number" && p.cellColumns > 0) {
     return Math.round(p.cellColumns);
   }
-  const legacyCell =
-    typeof p.cellSizePx === "number" && p.cellSizePx > 0
-      ? p.cellSizePx
-      : p.minCellPx;
-  if (legacyCell > 0) return Math.max(1, Math.round(W / legacyCell));
   return DEFAULT_PARAMS.cellColumns;
 }
 
@@ -633,7 +600,7 @@ function computeGrid(p: Params, W: number, H: number): GridResult {
   // column width is derived. Rounding keeps every part a whole number of cells,
   // which is what holds the two grids in phase.
   const gm = solved ? solved.g : Math.max(1, Math.round(p.gutterMultiple));
-  const m = solved ? solved.m : marginCellsOf(p, gm);
+  const m = solved ? solved.m : marginCellsOf(p);
   // Manual: the column count is picked straight off the ladder. The ladder depends
   // on c, m, g, Pixel snap and its tolerance, so it is rebuilt whenever any of
   // those move and the request is re-snapped by *count* — 197 cells stays ≈197
@@ -642,7 +609,7 @@ function computeGrid(p: Params, W: number, H: number): GridResult {
   const ladder = solved
     ? []
     : cellLadder(W, H, c, m, gm, p.pixelPerfect, snapTol);
-  const chosen = solved ? null : pickCellOption(ladder, targetColumns(p, W));
+  const chosen = solved ? null : pickCellOption(ladder, targetColumns(p));
   const k = solved ? solved.k : chosen ? chosen.k : 1;
 
   const N = 2 * m + c * k + (c - 1) * gm;
@@ -743,7 +710,7 @@ function computeGrid(p: Params, W: number, H: number): GridResult {
     cellLadder: ladder.map((o) => o.N).sort((a, b) => a - b),
     // In Solve the grid is the solver's business, so the Manual request is echoed
     // back untouched rather than overwritten with the solved count.
-    cellColumnsTaken: chosen ? chosen.N : targetColumns(p, W),
+    cellColumnsTaken: chosen ? chosen.N : targetColumns(p),
   };
 }
 
@@ -876,28 +843,23 @@ function columnCountOf(p: Params): number {
   return c >= 1 ? c : 12;
 }
 
-// `visible` must be a real boolean — params stored by an older version can be
-// missing a flag entirely, and assigning undefined is not valid.
+// `visible` must be a real boolean — stored params can be missing a flag
+// entirely, and assigning undefined is not valid.
 function flag(value: boolean | undefined, fallback: boolean): boolean {
   return typeof value === "boolean" ? value : fallback;
 }
 
-// The margin in cells. Frames gridded before it was decoupled from the gutter
-// stored `marginRatio` instead; multiplying that back out by g reproduces the
-// margin they already had, so reapplying an old frame does not move it.
-function marginCellsOf(p: Params, g: number): number {
+// The margin in cells.
+function marginCellsOf(p: Params): number {
   if (typeof p.marginCells === "number") {
     return Math.max(0, Math.round(p.marginCells));
-  }
-  if (typeof p.marginRatio === "number") {
-    return Math.max(0, Math.round(p.marginRatio * g));
   }
   return DEFAULT_PARAMS.marginCells;
 }
 
 // 1x–3x subdivide the cell for finer reference; 0.5x and 0.25x coarsen it —
 // the drawn grid shows every 2nd or 4th cell line instead. Anything else
-// (including legacy stored values) rounds into the 1–3 range.
+// rounds into the 1–3 range.
 function clampDensity(d: number): number {
   const n = Number(d);
   if (n === 0.25 || n === 0.5) return n;
@@ -1148,8 +1110,8 @@ async function ensureCharGrid(
   // share the (possibly snapped) u and cellH with the drawn lines and the
   // layout grids, so when a snap leaves a remainder the whole system bleeds
   // past the frame *together* — one dot per cell, always on the lines. (A
-  // letter-spacing stretch that filled the frame exactly instead was tried and
-  // reverted: it slid the dots off the cell lines by half the bleed.)
+  // letter-spacing stretch that filled the frame exactly instead would slide
+  // the dots off the cell lines by half the bleed.)
   const ext = gridExtent(g, frame.width, frame.height);
   // One character per cell — so it subdivides (or coarsens) with the cell
   // density too. Coarse densities can leave a fractional count; round up so
@@ -1872,9 +1834,9 @@ function griddedAncestor(node: BaseNode): FrameNode | null {
 // stopping live edits. Only *gridded* ancestors are adopted: selecting a layer
 // inside an arbitrary frame must not offer to grid its parent.
 //
-// This also fixes a trap. `Grid Lines` and `Type Specimens` are themselves frames,
-// so selecting one used to satisfy the old check and "Apply grids" would have
-// gridded the container — now the walk finds the real frame above it.
+// This also closes a trap. `Grid Lines` and `Type Specimens` are themselves
+// frames, so a naive "exactly one frame selected" check would let "Apply grids"
+// grid the container — the walk finds the real frame above it instead.
 //
 // Falls back to a directly selected frame, which is the case for a first apply.
 function selectedFrame(): FrameNode | null {
@@ -1925,8 +1887,6 @@ function sendActionState(): void {
   // gridded frame can only be cleared (live editing already keeps it current), an
   // ungridded frame can be gridded, and anything else — nothing selected, a loose
   // layer, two frames at once — falls back to making a new frame.
-  //
-  // Two buttons, one of them always greyed out, is what this replaced.
   const action = !frame ? "create" : bound ? "remove" : "apply";
   const label =
     action === "create"

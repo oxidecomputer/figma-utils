@@ -528,10 +528,8 @@
                         ></fig-slider>
                     </fig-field>
                     <!-- Solve's third target, the same quantity the Manual slider
-                         sets. Asking for it directly replaced a cell-size floor
-                         and an aspect-tolerance *constraint* — two stand-ins for
-                         this missing ask (unrelated to today's Aspect tol.,
-                         which trades aspect for an integer row height). -->
+                         sets (unrelated to Aspect tol., which trades aspect for
+                         an integer row height). -->
                     <fig-field label="Cell columns" data-mode="Solve">
                         <fig-input-number
                             id="targetColumns"
@@ -1272,10 +1270,9 @@
                 };
             }
 
-            // Frames gridded by an earlier version are missing newer fields in
-            // their stored params, so fill anything absent rather than writing
-            // undefined into a control (which would snap a slider to its
-            // midpoint and clear a switch).
+            // Stored params can be missing fields, so fill anything absent
+            // rather than writing undefined into a control (which would snap a
+            // slider to its midpoint and clear a switch).
             const PARAM_DEFAULTS = {
                 mode: "Manual",
                 columnCount: 12,

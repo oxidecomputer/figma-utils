@@ -33,12 +33,10 @@ gutterWidth = g × u          ← the binding constraint
 | `N`    | Cell columns | cells across the frame       | 197     |
 | `k`    | _(derived)_  | cells per column             | —       |
 
-**Margin and gutter are each their own value**, both counted in cells. The margin
-used to be a multiple of the gutter (`m = round(marginRatio × g)`), which meant
-every gutter change silently dragged the margin with it — a coupling that made the
-two controls impossible to reason about separately. `m` is now just `m`.
+**Margin and gutter are each their own value**, both counted in cells, so the two
+controls can be reasoned about separately.
 
-The column width is still **not** a control — it is derived, because with `m` and
+The column width is **not** a control — it is derived, because with `m` and
 `g` fixed in cells the column's cell count is what decides `N` and therefore the
 cell size. The result is shown in the **Cells** row under _Advanced_
 (`m3 k15 g1 · aspect Δ 0%`).
@@ -46,9 +44,6 @@ cell size. The result is shown in the **Cells** row under _Advanced_
 Both stay whole numbers of **cells**, not free pixel values, and that is
 load-bearing — see _Why multiples rather than pixel values_ below. To work in
 pixels, use **Solve mode**.
-
-Frames gridded before the decoupling store `marginRatio` instead; it is read back
-as `round(marginRatio × g)`, so reapplying leaves their margin where it was.
 
 ### The cell ladder
 
@@ -81,34 +76,24 @@ Ask for a count and you get the nearest rung; ties go to the coarser grid.
 Counting columns rather than measuring cells buys two things. A whole number reads
 better than a 9.75px cell, and because `m`, `g` and `c` are fixed, **pinning `N`
 pins `k` too** — so the same setting gives the same grid _structure_ on any frame
-size, with only the scale changing. A fixed cell size did the opposite.
+size, with only the scale changing.
 
 Both this slider and **Columns** step through a fixed list, so neither has an
-editable number beside it — they show their value as text. Typing into them only
-ever snapped to the nearest legal entry, which made them look freer than they are.
-The sliders whose every in-range value is legal (**Margin cells**, **Gutter
+editable number beside it — they show their value as text; an editable field could
+only ever snap to the nearest legal entry, which would make them look freer than
+they are. The sliders whose every in-range value is legal (**Margin cells**, **Gutter
 cells**, **Aspect ratio**) keep their editable field.
 
-This replaced an earlier design in which the cell size was chosen _indirectly_, as
-"the finest cell clearing a `Cell min` floor while inside an `Aspect tol.`". Two
-invisible constraints were competing over one free variable, and the dial you
-actually turned (`Cell min`) was a floor on a derived value rather than the value
-itself. Both controls are gone from the plugin entirely — Solve now asks for the
-column count too. The aspect is reported, not enforced: across the whole ladder at
-realistic settings it never drifts more than about 2%, so gating on it cost a
-control and a failure mode to prevent a problem that does not occur. (Today's
-**Aspect tol.** control is unrelated to that old constraint — it *spends* aspect
-accuracy to buy an integer row height; see Modes.)
+The aspect is reported, not enforced: across the whole ladder at realistic
+settings it never drifts more than about 2%, so gating on it would cost a control
+and a failure mode to prevent a problem that does not occur. (**Aspect tol.** is
+unrelated — it *spends* aspect accuracy to buy an integer row height; see Modes.)
 
 The ladder is rebuilt whenever `c`, `m`, `g`, Pixel snap or the snap
 tolerance changes, and the
 current setting is re-snapped **by count, not by slider index** — 197 columns stays
 ≈197 across a margin change instead of sliding to whatever now sits at the same
 position.
-
-Two earlier vocabularies are still read on the way in, so no existing frame moves:
-`cellSizePx` (the slider this replaced) and `minCellPx` (the floor before that)
-were both cell sizes in px, and `N = W/u` converts either.
 
 **Bleed is worth watching**, and it is why Pixel snap is **off by default**.
 `W − N·u` is the rounding leftover, split between the two margins. With Pixel
@@ -126,9 +111,9 @@ pick one.
 are all whole numbers of cells that sum to exactly `N·u = W`, every edge lands on
 a cell line _by construction_ — there is no phase to solve for and no partial
 cell. It also keeps the controls responsive: each step visibly changes the grid.
-An earlier version took margin and gutter as free pixel values, but holding the
-two grids in phase then forced the margin to quantise to steps of `c·u/2` (144px
-at the defaults), so small edits did nothing. **Solve mode** (below) is the way to
+Taking margin and gutter as free pixel values instead would force the margin to
+quantise to steps of `c·u/2` (144px at the defaults) to hold the two grids in
+phase, so small edits would do nothing. **Solve mode** (below) is the way to
 work in pixels — it searches for the multiples that match them.
 
 `c` (columnCount) is chosen from **1, 2, 3, 4, 6, 9, 12** — the divisors of 12
@@ -171,12 +156,6 @@ yields a grid. Each field shows the **achieved** value in parentheses beside the
 ask — `50 (70) px`, `20 (20) px`, `197 (196) cols` — turning red when the result
 misses. The input still holds only the target, so editing is unaffected.
 
-This replaced a two-target search (margin and gutter) that pinned the leftover
-degree of freedom with a **cell-size floor** plus an **aspect tolerance** — two
-invisible constraints standing in for the third ask. Both are gone, along with the
-failure mode where an over-tight constraint had to degrade and flag itself. The
-aspect is reported, not enforced.
-
 ### The gutter and the column count are the same knob
 
 Worth understanding before tuning the weights, because it is not obvious:
@@ -194,10 +173,8 @@ Measured across a spread of realistic targets:
 | gutter 8, columns 16 | **1.6%**           | 25.0%              |
 
 Nothing sits in between. The column count wins (`COLUMNS_WEIGHT = 16` against
-`GUTTER_WEIGHT = 8`), which is a deliberate reversal: the gutter used to carry the
-highest weight because "the gutter sets the cell size", but `N` sets the cell size
-now, explicitly and by name, so that rationale is spent. Honouring the density that
-was asked for and reporting the gutter miss beats silently moving the grid 20% off
+`GUTTER_WEIGHT = 8`): `N` sets the cell size, and honouring the density that was
+asked for while reporting the gutter miss beats silently moving the grid 20% off
 it. Swap the two constants to prefer the gutter.
 
 The margin is weighted 1×: it is quantised by the cell and can only ever land
@@ -256,9 +233,8 @@ behaviour of the snap.
 Whatever the snap decides, the layout grids, the drawn lines **and** the char
 grid all share the same `u` and the same origin, so the dots always sit exactly
 on the lines. When a snap leaves a remainder the whole system bleeds past the
-frame *together* and clips. (A letter-spacing stretch that kept the chars
-filling the frame exactly was tried and reverted — it slid the dots off the
-cell lines by half the bleed.)
+frame *together* and clips. (Stretching the chars' letter-spacing to fill the
+frame exactly would slide the dots off the cell lines by half the bleed.)
 
 Drawn lines on or beyond the frame boundary are always culled — the frame edge
 already reads as a line, and anything past it is invisible under the clip.
@@ -303,11 +279,11 @@ and toggling it re-reports the panel height.
 
 Reapplying writes to the document — it rebuilds the vector grid, recreates the
 specimen layers, re-measures baselines, and lands as its own Figma undo step.
-`FigSlider` emits on the native `input` event, so a single slider drag used to cost
-one full write per tick: a dozen document mutations, and a dozen intermediate grids
-buried in the undo stack.
+`FigSlider` emits on the native `input` event, so an unthrottled slider drag would
+cost one full write per tick: a dozen document mutations, and a dozen intermediate
+grids buried in the undo stack.
 
-The two paths are now separate. Every interaction posts a **preview-only** update
+The two paths are therefore separate. Every interaction posts a **preview-only** update
 immediately (`reapply: false` — the plugin just recomputes numbers), while the
 write is debounced by 150ms and **flushed the moment the interaction ends**. A
 capture-phase `change` listener on the document provides that signal: pointer
@@ -351,8 +327,8 @@ not offer to grid its parent. A selection spanning two frames is ambiguous and b
 nothing.
 
 That also closes a trap: `Grid Lines` and `Type Specimens` are themselves frames, so
-selecting one used to satisfy the old "exactly one frame selected" check and *Apply
-grids* would have gridded the container.
+a naive "exactly one frame selected" check would let *Apply grids* grid the
+container.
 
 While a gridded frame is selected, editing any **Grid** parameter
 **live-reapplies** to that frame — no button press. The **New frame** params
@@ -399,9 +375,9 @@ type is adopted, and every other child of that name is deleted. That covers the
 three ways duplicates appeared:
 
 - **The frame was duplicated.** `pluginData` copies with it, so the copy's stored
-  IDs point at the *original's* layers. The old code moved them into the copy —
-  stripping the original, which then rebuilt its own — so both frames ended up
-  wrong. The ownership check is what stops that.
+  IDs point at the *original's* layers. Without the ownership check they would be
+  moved into the copy — stripping the original, which then rebuilds its own — so
+  both frames end up wrong.
 - **The frame was gridded by an older version** that stored no ID for a layer
   (`linesId` and `specimensId` are both optional in `StoredData`), so a fresh one
   was created beside the one already there.
@@ -415,12 +391,11 @@ too:
 
 - **The char grid's `characters` is only rewritten when the grid's shape changes.**
   It is the most expensive assignment in an apply (thousands of characters), and it
-  resets the node's per-character styling — which is how a bound fill ends up back
-  on its literal fallback colour partway through a live drag.
+  resets the node's per-character styling partway through a live drag.
 - **Specimens are matched by layer name and updated in place** — a reapply only
   changes metrics (size, leading, tracking, position), so `characters` is written
-  only when the node is created. Text you have typed over a specimen now survives a
-  reapply instead of being thrown away on the next slider tick. A specimen that
+  only when the node is created, so text you have typed over a specimen survives a
+  reapply. A specimen that
   stops fitting the frame is removed; nothing is left orphaned.
 
 Applies also run through a **single queue**, so a live reapply cannot start while
@@ -510,9 +485,8 @@ Plain literal colours, defined as hex at the top of `main.ts`:
 Figma's own layout-grid overlay colours (the purple column grid and the cyan cell
 grid) are separate, and set in `buildLayoutGrids`.
 
-An earlier version bound these four to design-system `COLOR` variables, resolved by
-name from local variables and published libraries. It is gone. Two things are worth
-recording from it, in case it is ever attempted again:
+Binding these four to design-system `COLOR` variables is deliberately avoided — it
+does not work reliably in practice. Two API limits, in case it is ever attempted:
 
 - **Layout-grid colours cannot be bound at all.**
   `VariableBindableLayoutGridField` is only `sectionSize | count | offset |
@@ -521,9 +495,6 @@ recording from it, in case it is ever attempted again:
   the API documents `setRangeFills` — not the node-wide `fills` setter — as the
   route that "can be bound to color variables by using `setBoundVariableForPaint`".
   Assigning only `fills` drops the binding on text.
-
-Neither was enough to make it work reliably in practice, which is why it was
-dropped in favour of literals.
 
 ## State
 

@@ -443,10 +443,9 @@ for (const [mc, g] of [
   );
 }
 
-console.log("--- the margin no longer moves when the gutter does ---");
+console.log("--- the margin does not move when the gutter does ---");
 {
-  // It used to: m = round(marginRatio x g), so every gutter change dragged the
-  // margin with it. Now m is m.
+  // m is m: a gutter change must not drag the margin with it.
   const runs = [];
   for (const g of [1, 2, 3, 4]) {
     const { pv } = await apply(1920, 1080, {
@@ -463,7 +462,7 @@ console.log("--- the margin no longer moves when the gutter does ---");
     runs.map((pv) => pv.solvedM).join(" "),
   );
   check(
-    "...and the margin:gutter ratio is now free to vary",
+    "...and the margin:gutter ratio is free to vary",
     new Set(runs.map((pv) => Math.round((pv.marginPx / pv.gutterPx) * 100)))
       .size > 1,
     runs.map((pv) => (pv.marginPx / pv.gutterPx).toFixed(2)).join(" "),
@@ -481,40 +480,6 @@ console.log("--- the margin no longer moves when the gutter does ---");
     ),
     runs.map((pv) => (pv.gutterPx / pv.u).toFixed(3)).join(" "),
   );
-}
-
-console.log("--- legacy frames keep the margin they had ---");
-{
-  // Pre-decoupling params carry marginRatio and no marginCells; reading it as
-  // ratio x g reproduces the old margin exactly.
-  for (const [ratio, g] of [
-    [3, 1],
-    [3, 2],
-    [1.5, 2],
-    [6, 1],
-  ]) {
-    const legacy = await apply(1920, 1080, {
-      mode: "Manual",
-      marginCells: undefined,
-      marginRatio: ratio,
-      gutterMultiple: g,
-    });
-    const equiv = await apply(1920, 1080, {
-      mode: "Manual",
-      marginCells: Math.round(ratio * g),
-      gutterMultiple: g,
-    });
-    check(
-      `marginRatio ${ratio} x g${g} reads as m=${Math.round(ratio * g)}`,
-      legacy.pv.solvedM === Math.round(ratio * g) && legacy.pv.u === equiv.pv.u,
-      "legacy m=" +
-        legacy.pv.solvedM +
-        " u=" +
-        legacy.pv.u.toFixed(3) +
-        "  equiv m=" +
-        equiv.pv.solvedM,
-    );
-  }
 }
 
 console.log("--- the cell ladder: every rung is a legal grid ---");
@@ -979,38 +944,18 @@ console.log(
   );
 }
 
-console.log("--- the aspect tolerance is gone from both modes ---");
+console.log("--- nothing gates on the aspect ---");
 {
-  // It was a Solve-mode constraint standing in for the column-count ask; now
-  // that the count is asked for directly, nothing gates on the aspect anywhere.
-  // (aspectTolPct — the new, unrelated row-count band — is pinned to 0 so this
-  // isolates the deprecated param.)
-  const loose = await apply(1920, 1080, {
+  // Nothing gates on the aspect anywhere: it is reported, not enforced.
+  // (aspectTolPct — the row-count band — is pinned to 0 so it can't move rows.)
+  const { pv } = await apply(1920, 1080, {
     mode: "Manual",
-    aspectTolerance: 20,
     aspectTolPct: 0,
   });
-  const tight = await apply(1920, 1080, {
-    mode: "Manual",
-    aspectTolerance: 0.01,
-    aspectTolPct: 0,
-  });
-  check(
-    "an impossible tolerance changes nothing",
-    tight.pv.solvedK === loose.pv.solvedK && tight.pv.u === loose.pv.u,
-    "tight k=" +
-      tight.pv.solvedK +
-      " u=" +
-      tight.pv.u +
-      "  loose k=" +
-      loose.pv.solvedK +
-      " u=" +
-      loose.pv.u,
-  );
   check(
     "the achieved aspect stays close anyway",
-    Math.abs(tight.pv.deltaPct) < 3,
-    tight.pv.deltaPct.toFixed(2) + "%",
+    Math.abs(pv.deltaPct) < 3,
+    pv.deltaPct.toFixed(2) + "%",
   );
 }
 
@@ -1041,45 +986,6 @@ console.log("--- the cell columns slider is the dial ---");
     sizes.length &&
       (await apply(1920, 1080, { mode: "Manual" })).pv.cellLadder.length <= 48,
   );
-}
-
-console.log("--- old frames keep their grid across both renames ---");
-{
-  // Two earlier vocabularies, both cell sizes in px: cellSizePx (the slider this
-  // replaced) and minCellPx (the floor before that). N = W/u converts either.
-  for (const px of [10, 16, 24]) {
-    const viaSlider = await apply(1920, 1080, {
-      mode: "Manual",
-      cellColumns: undefined,
-      cellSizePx: px,
-    });
-    const viaFloor = await apply(1920, 1080, {
-      mode: "Manual",
-      cellColumns: undefined,
-      cellSizePx: undefined,
-      minCellPx: px,
-    });
-    const explicit = await apply(1920, 1080, {
-      mode: "Manual",
-      cellColumns: Math.round(1920 / px),
-    });
-    check(
-      `a stored ${px}px cell reads as ${Math.round(1920 / px)} columns`,
-      viaSlider.pv.cols === explicit.pv.cols &&
-        viaSlider.pv.solvedK === explicit.pv.solvedK,
-      "slider N=" + viaSlider.pv.cols + "  explicit N=" + explicit.pv.cols,
-    );
-    check(
-      `  ...and so does the older ${px}px floor`,
-      viaFloor.pv.cols === explicit.pv.cols,
-      "floor N=" + viaFloor.pv.cols,
-    );
-    check(
-      "  ...landing within a rung of the size it had",
-      Math.abs(viaSlider.pv.u - px) < px * 0.25,
-      "u=" + viaSlider.pv.u.toFixed(2) + " was " + px,
-    );
-  }
 }
 
 console.log("--- the ROWS grid never asks Figma for a negative offset ---");
@@ -2197,34 +2103,13 @@ console.log("--- actual values are reported for the panel ---");
 
 console.log("\n=== the aspect is reported, not enforced ===");
 {
-  // aspectTolerance and minCellPx are still accepted in stored params but no
-  // longer do anything, so an absurd value must not change the grid.
   const plain = await apply(1920, 1080, {
     mode: "Solve",
     targetMarginPx: 50,
     targetGutterPx: 20,
   });
-  for (const junk of [
-    { aspectTolerance: 0 },
-    { minCellPx: 900 },
-    { aspectTolerance: 0, minCellPx: 900 },
-  ]) {
-    const { pv } = await apply(1920, 1080, {
-      mode: "Solve",
-      targetMarginPx: 50,
-      targetGutterPx: 20,
-      ...junk,
-    });
-    check(
-      `${JSON.stringify(junk)} is ignored`,
-      pv.cols === plain.pv.cols &&
-        pv.solvedK === plain.pv.solvedK &&
-        pv.u === plain.pv.u,
-      "N=" + pv.cols + " vs " + plain.pv.cols,
-    );
-  }
   check(
-    "the achieved aspect is still reported",
+    "the achieved aspect is reported",
     typeof plain.pv.deltaPct === "number" &&
       typeof plain.pv.actualAspect === "number",
     plain.pv.deltaPct,
@@ -2312,8 +2197,9 @@ console.log("\n=== new defaults ===");
       first.targetColumns === 89,
     [first.targetMarginPx, first.targetGutterPx, first.targetColumns].join("/"),
   );
-  // cellSizePx in the payload is the rung *taken*, not the raw default: with
-  // pixel-perfect off there is no exact 10px rung, so it snaps to the nearest.
+  // cellColumns in the payload is the rung *taken*, not the raw default: with
+  // pixel-perfect off there is no exact rung for every ask, so it snaps to the
+  // nearest.
   check(
     "the default 89-column ask lands on an exact rung",
     first.cellLadder.indexOf(89) !== -1 &&

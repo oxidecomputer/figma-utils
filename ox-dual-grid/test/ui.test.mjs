@@ -163,10 +163,6 @@ setTimeout(async () => {
     );
     check("the column multiple slider is gone", !$("columnMultiple"));
     check(
-      "marginCells replaces marginRatio",
-      !$("marginRatio") && !$("marginMultiple") && !!$("marginCells"),
-    );
-    check(
       "margin defaults to 3 cells, whole steps, up to 24",
       $("marginCells").value === 3 &&
         $("marginCells").querySelector("input[type=range]").step === "1" &&
@@ -244,14 +240,9 @@ setTimeout(async () => {
       "Manual hides the px targets (Solve-only)",
       !visible("targetMarginPx") && !visible("targetGutterPx"),
     );
-    // The column count is asked for directly in both modes, so neither the old
-    // cell-floor nor aspect-tolerance constraint control exists. (aspectTolPct,
-    // today's unrelated row-height band, is a different control.)
+    // The column count is asked for directly in both modes. (aspectTolPct,
+    // the row-height band, is a different control.)
     check("Manual shows the cell columns slider", visible("cellColumns"));
-    check(
-      "the old aspect-tolerance and cell-floor controls are gone",
-      !$("aspectTolerance") && !$("minCellPx"),
-    );
 
     sent.length = 0;
     $("mode").querySelector("select").value = "Solve";
@@ -692,8 +683,7 @@ setTimeout(async () => {
       $("preview-cell").textContent,
     );
 
-    console.log("\n=== line density renamed to cell density ===");
-    check("no lineDensity control", !$("lineDensity"));
+    console.log("\n=== cell density ===");
     check(
       "cellDensity dropdown 0.25x/0.5x/1x/2x/3x",
       [...$("cellDensity").querySelectorAll("option")]
@@ -1020,8 +1010,8 @@ setTimeout(async () => {
     console.log("\n=== reapply is debounced, not fired per tick ===");
     {
       // The regression this exists for: FigSlider emits on the native `input`
-      // event, so a drag used to post one full document write per tick — a dozen
-      // per drag, each its own Figma undo step.
+      // event, so an undebounced drag would post one full document write per
+      // tick — a dozen per drag, each its own Figma undo step.
       sent.length = 0;
       const r = $("marginCells").querySelector("input[type=range]");
       for (let i = 0; i < 10; i++) {
