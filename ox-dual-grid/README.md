@@ -8,7 +8,7 @@ Figma plugin that overlays a synchronized dual-grid system on a frame:
 
 The binding constraint: the column grid's gutter is a whole number of cells of
 the fine grid — one cell, equal to the base unit `u`, by default. A monospaced
-layer of `x` characters visualizes the cell grid typographically, a readout
+layer of `x` characters visualizes the cell grid typographically, the panel
 summarizes every computed value, and a set of type specimens is set to the grid.
 
 ## The grid equation
@@ -87,7 +87,7 @@ cells**, **Aspect ratio**) keep their editable field.
 The aspect is reported, not enforced: across the whole ladder at realistic
 settings it never drifts more than about 2%, so gating on it would cost a control
 and a failure mode to prevent a problem that does not occur. (**Aspect tol.** is
-unrelated — it *spends* aspect accuracy to buy an integer row height; see Modes.)
+unrelated — it _spends_ aspect accuracy to buy an integer row height; see Modes.)
 
 The ladder is rebuilt whenever `c`, `m`, `g`, Pixel snap or the snap
 tolerance changes, and the
@@ -131,7 +131,7 @@ keeps one character per cell and so scales with it. This is **display only**:
 actual proportions, use the gutter multiple.) Two coarse-density caveats: with
 an odd cell count the coarse lines can't land on both frame edges (the cell
 layout grid switches from CENTER to an offset MIN grid to hold its phase), and
-margin/column edges may fall *between* shown lines — they still sit on true 1×
+margin/column edges may fall _between_ shown lines — they still sit on true 1×
 cell boundaries.
 
 ## Modes
@@ -192,14 +192,14 @@ rather than approximate. Three details matter:
 - Ties go to the **coarsest** grid, so an exact match isn't paid for with
   needlessly tiny cells.
 
-The solved multiples are shown in the panel (`m8 k15 g3`) and the readout.
+The solved multiples are shown in the panel (`m8 k15 g3`).
 
 Row height is controlled by a target cell aspect ratio `a`
 (`cellH = a × u`), with two optional modes:
 
 - **Snap rows** — rounds the row count and back-derives `cellH` so rows fill
   the frame height exactly, trading aspect-ratio precision for zero vertical
-  remainder. The row count is taken from the *exact* cell, not the snapped one,
+  remainder. The row count is taken from the _exact_ cell, not the snapped one,
   so a whole-pixel snap cannot flip it at the borderline (22.07px → 24 rows must
   not become 22px → 25).
 - **Pixel snap** (off by default) — snaps `u` and `cellH` to whole pixels,
@@ -218,11 +218,11 @@ Row height is controlled by a target cell aspect ratio `a`
   both edges rather than insetting.
 
 **Aspect tol.** (shown with Snap tol. while Pixel snap is on, % of the aspect
-target, default 5) gives the snap a second lever: the row *count*. The aspect
+target, default 5) gives the snap a second lever: the row _count_. The aspect
 is a tolerance rather than a target, so with Snap rows on the row count may
 move within the band to a count whose row height snaps — at the defaults that
 is 24 rows × 45px instead of the natural 25 × 43.2px, which is not merely
-integer but an *exact* vertical fit (`24 × 45 = 1080`, zero remainder — better
+integer but an _exact_ vertical fit (`24 × 45 = 1080`, zero remainder — better
 than the horizontal snap, which always pays in bleed). Frame heights are
 divisor-rich, so a few percent of slack usually finds one. Among qualifying
 counts the aspect closest to the ask wins; 0 disables the search and keeps the
@@ -233,14 +233,13 @@ behaviour of the snap.
 Whatever the snap decides, the layout grids, the drawn lines **and** the char
 grid all share the same `u` and the same origin, so the dots always sit exactly
 on the lines. When a snap leaves a remainder the whole system bleeds past the
-frame *together* and clips. (Stretching the chars' letter-spacing to fill the
+frame _together_ and clips. (Stretching the chars' letter-spacing to fill the
 frame exactly would slide the dots off the cell lines by half the bleed.)
 
 Drawn lines on or beyond the frame boundary are always culled — the frame edge
 already reads as a line, and anything past it is invisible under the clip.
 **Edge cull** (Advanced, on by default) additionally drops lines merely
-*hugging* the boundary from inside, within **Cull tol.** (% of a step, default
-20) — the few-px inset a snap leaves darkens the edge the same way an exact hit
+_hugging_ the boundary from inside, within **Cull tol.** (% of a step, default 20) — the few-px inset a snap leaves darkens the edge the same way an exact hit
 does. A real interior line, a full step in, can never be caught.
 
 Without Pixel snap the grid fills the frame exactly horizontally.
@@ -261,16 +260,16 @@ opposite trade: an exact fit with an approximate aspect. Either way the drawn ro
 span the full frame; neither choice constrains the column or margin maths.
 
 If the achieved cell aspect deviates from the target by more than 1%, the
-readout flags it.
+panel flags it.
 
 ## Panel
 
 Controls are split by how often they are touched. The **Grid** group holds what you
 adjust while working — mode, columns, margin, gutter, cell size, the Snap rows and
 Pixel snap toggles (the latter revealing Snap tol. and Aspect tol. beneath it),
-and the derived readouts. An **Advanced** disclosure, collapsed by default, holds
+and the derived values. An **Advanced** disclosure, collapsed by default, holds
 what is set once and then left alone: the Edge cull toggle and its Cull tol., the
-cell aspect, the reference subdivision, the three layer toggles, and the `m/k/g`
+cell aspect, the reference subdivision, the two layer toggles, and the `m/k/g`
 equation row. Its header is a
 real `<button>` with `aria-expanded`, so the disclosure works from the keyboard,
 and toggling it re-reports the panel height.
@@ -311,7 +310,7 @@ Two footer buttons, each enabled by the current selection:
 | Button           | Enabled when                  | Behavior                                                                               |
 | ---------------- | ----------------------------- | -------------------------------------------------------------------------------------- |
 | **Create frame** | nothing is selected           | Creates a frame at the viewport center from the "New frame" params, then applies grids |
-| **Apply grids**  | exactly one frame is selected | Applies 3 layout grids + char grid, lines, readout and specimens                       |
+| **Apply grids**  | exactly one frame is selected | Applies 3 layout grids + char grid, lines and specimens                                |
 | **Remove grids** | that frame already has grids  | Clears the layout grids and deletes the generated layers                               |
 
 The second button toggles its own label between _Apply grids_ and _Remove
@@ -320,24 +319,53 @@ grids_, and its status label reads `Select a frame` when disabled or
 
 **The selection resolves upwards.** The frame the panel acts on is the nearest
 frame at or above the selection that already carries grid data — so clicking a layer
-*inside* a gridded frame (one of the generated layers, or your own artwork) keeps
-the panel bound and live edits working, instead of dropping to *Select a frame*.
+_inside_ a gridded frame (one of the generated layers, or your own artwork) keeps
+the panel bound and live edits working, instead of dropping to _Select a frame_.
 Only gridded ancestors are adopted: selecting a layer inside an arbitrary frame must
 not offer to grid its parent. A selection spanning two frames is ambiguous and binds
 nothing.
 
 That also closes a trap: `Grid Lines` and `Type Specimens` are themselves frames, so
-a naive "exactly one frame selected" check would let *Apply grids* grid the
+a naive "exactly one frame selected" check would let _Apply grids_ grid the
 container.
 
 While a gridded frame is selected, editing any **Grid** parameter
 **live-reapplies** to that frame — no button press. The **New frame** params
 (width, aspect) never reapply; they only feed _Create frame_.
 
+### Copy Mitos config
+
+The secondary footer button serialises the previewed grid as JSON and copies it
+to the clipboard. Pasting into Mitos (`../mitos`) merges just these fields into
+its settings — unlike Mitos's _Load JSON_, which replaces the whole project —
+so an ASCII canvas can be aligned with the Figma grid without losing its
+source, code or colours.
+
+The payload carries `output.columns`/`rows` (the cell grid), an export size of
+the frame's dimensions, `padding: 0` (the grid runs full bleed), and a
+`lineHeight` chosen so one Mitos character cell has the same shape as one grid
+cell:
+
+```
+lineHeight = (frameH · cols · CHAR_WIDTH) / (frameW · rows · FONT_SIZE)
+```
+
+`CHAR_WIDTH` (7.45) and `FONT_SIZE` (12) mirror Mitos's
+`dimension-utils.ts`. This value is load-bearing: Mitos rederives its export
+height as `width × contentAspect`, and its aspect-ratio lock rederives rows
+from columns — with this `lineHeight` both round trips land back on the pasted
+values, so the config survives Mitos's own derivation effects. (Because the
+export is scaled to fit the canvas, only the counts and the export size affect
+the final image; the `lineHeight` exists to keep Mitos's preview and derived
+fields consistent.)
+
+The clipboard write uses a staged `<textarea>` and `execCommand("copy")` —
+`navigator.clipboard` is unreliable in Figma's sandboxed iframe.
+
 ## Generated layers
 
-Both text layers are children of the target frame, use auto width/height, and
-are left **unlocked** so they stay editable:
+The generated layers are children of the target frame and are left
+**unlocked** so they stay editable:
 
 - **Grid lines** — a `Grid Lines` frame holding the cell grid as a single
   `VectorNode` (one multi-segment path, so a 3× grid costs one node rather than
@@ -346,12 +374,6 @@ are left **unlocked** so they stay editable:
   are deliberately _not_ drawn; they stay a Figma layout grid.
 - **Char grid** — `x` characters filling every cell. The font size is solved so
   each character measures exactly `u`, so auto width yields the correct box.
-- **Readout** — the computed-values summary, parked at the top-**right** of the
-  content area (so it never collides with the specimens) and snapped to a cell
-  line. Its line height is half a cell (two lines per cell) and its baselines
-  land on the cell grid lines. **Hidden by default** — it is reference data
-  rather than part of the design, so it is generated and kept current but only
-  shown when you flip the **Readout** switch.
 - **Type specimens** — a `Type Specimens` frame with text set to the grid, run
   down the left of the content area. Toggled with the **Specimens** switch. See
   below.
@@ -359,7 +381,7 @@ are left **unlocked** so they stay editable:
 **Lines that meet the frame edge are culled** — on or beyond the boundary
 always (the frame's own edge reads as that line; anything past it is invisible
 under the clip), and, with **Edge cull** on, lines merely hugging the boundary
-from inside too. See *Edge cull* under Modes.
+from inside too. See _Edge cull_ under Modes.
 
 Both the char grid and the drawn lines run **full bleed**: they keep the grid's
 phase and, where a snap leaves a remainder, step whole cells past the frame so
@@ -375,7 +397,7 @@ type is adopted, and every other child of that name is deleted. That covers the
 three ways duplicates appeared:
 
 - **The frame was duplicated.** `pluginData` copies with it, so the copy's stored
-  IDs point at the *original's* layers. Without the ownership check they would be
+  IDs point at the _original's_ layers. Without the ownership check they would be
   moved into the copy — stripping the original, which then rebuilds its own — so
   both frames end up wrong.
 - **The frame was gridded by an older version** that stored no ID for a layer
@@ -386,7 +408,7 @@ three ways duplicates appeared:
 `removeGrids` sweeps by name for the same reason, and guards on frame ownership too
 — otherwise removing the grid from a duplicated frame would strip the original.
 
-All are updated in place rather than recreated, and that goes for their *contents*
+All are updated in place rather than recreated, and that goes for their _contents_
 too:
 
 - **The char grid's `characters` is only rewritten when the grid's shape changes.**
@@ -405,11 +427,19 @@ would create a second set), but the test suite does not currently demonstrate it
 
 ## Type specimens
 
-Each specimen is sized as a **proportion of the frame height** — 2%, 3%, 6%, 12%,
-24% — then **snapped to a whole multiple of the cell height**, so its line height
-still lands on the grid and every baseline sits on a cell line. The font size is a
-share of that line box, tightening as the sizes grow (~1.35× leading at the small
-end, ~1.0× at the display end) to mirror the reference scale.
+Each specimen is sized as a **proportion of the frame height**, then **snapped to
+a whole multiple of the cell height**, so its line height still lands on the grid
+and every baseline sits on a cell line. The font size is a share of that line box,
+tightening as the sizes grow (~1.35× leading at the small end, ~1.0× at the
+display end) to mirror the reference scale; custom sizes interpolate between the
+reference points.
+
+The sizes are editable in the panel, under _Advanced_ — **Mono sizes** and **Sans
+sizes**, each a comma-separated list of percentages of the frame height, one
+specimen per entry (default `2` and `6, 12, 24`). The lists are free text: order,
+duplicates and junk entries are tolerated (sorted ascending, deduped, dropped),
+and an empty or unusable list falls back to the built-in scale, so a half-typed
+field never blanks the sheet.
 
 Sizing from the frame rather than counting cells keeps the sheet looking the same
 whatever the cell grid is doing underneath: doubling the frame height roughly
@@ -441,10 +471,10 @@ flat-footed capital _is_ the baseline. A probe node is measured at each
 specimen's exact font and size, so alignment does not depend on assumed font
 metrics (the `ASCENT_SHARE` estimate remains only as a fallback).
 
-- **Mono** — GT America Mono at ~2% of the frame height, **uppercase**, flat **4%**
-  tracking, per the design system's mono scale.
-- **Sans** — Suisse Int'l Regular at ~**3%, 6%, 12% and 24%** of the frame height,
-  tracked with the design system's optical curve:
+- **Mono** — GT America Mono at ~2% of the frame height by default, **uppercase**,
+  flat **4%** tracking, per the design system's mono scale.
+- **Sans** — Suisse Int'l Regular at ~**6%, 12% and 24%** of the frame height by
+  default, tracked with the design system's optical curve:
 
   ```
   letter-spacing (em) = 0.981 / fontSize − 0.0401
@@ -475,12 +505,12 @@ either way.
 
 Plain literal colours, defined as hex at the top of `main.ts`:
 
-| Constant | Applies to | Value |
-|---|---|---|
-| `COLOR_BG` | the frame fill, on *Create frame* | `#000000` |
-| `COLOR_TEXT` | the readout and the specimens | `#FFFFFF` |
-| `COLOR_CHAR` | the char grid | `#666666` |
-| `COLOR_LINES` | the drawn cell-grid strokes | `#333333` |
+| Constant      | Applies to                        | Value     |
+| ------------- | --------------------------------- | --------- |
+| `COLOR_BG`    | the frame fill, on _Create frame_ | `#000000` |
+| `COLOR_TEXT`  | the specimens                     | `#FFFFFF` |
+| `COLOR_CHAR`  | the char grid                     | `#666666` |
+| `COLOR_LINES` | the drawn cell-grid strokes       | `#333333` |
 
 Figma's own layout-grid overlay colours (the purple column grid and the cyan cell
 grid) are separate, and set in `buildLayoutGrids`.
@@ -490,7 +520,7 @@ does not work reliably in practice. Two API limits, in case it is ever attempted
 
 - **Layout-grid colours cannot be bound at all.**
   `VariableBindableLayoutGridField` is only `sectionSize | count | offset |
-  gutterSize`, so the column and cell overlays could never have been tokenised.
+gutterSize`, so the column and cell overlays could never have been tokenised.
 - **Text has to be painted by range.** Figma stores text fills per character, and
   the API documents `setRangeFills` — not the node-wide `fills` setter — as the
   route that "can be bound to color variables by using `setBoundVariableForPaint`".

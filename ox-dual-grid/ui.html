@@ -393,7 +393,7 @@
                 color: var(--danger);
             }
 
-            /* ----- live preview readout ---------------------------------------- */
+            /* ----- live preview values ------------------------------------------ */
             .fig-preview {
                 font-variant-numeric: tabular-nums;
                 color: var(--fg);
@@ -454,6 +454,25 @@
             fig-footer button:disabled {
                 color: var(--fg-ondisabled);
                 background: var(--disabled);
+            }
+            fig-footer button.secondary {
+                color: var(--fg);
+                background: transparent;
+                border: 1px solid var(--border);
+            }
+            fig-footer button.secondary:hover:not(:disabled) {
+                background: transparent;
+                border-color: var(--fg-secondary);
+            }
+            /* Staging textarea for the legacy copy command. Kept out of the
+               measured layout so copying never resizes the panel. */
+            .clipboard-stage {
+                position: fixed;
+                top: -100px;
+                left: 0;
+                width: 10px;
+                height: 10px;
+                opacity: 0;
             }
             fig-footer label {
                 color: var(--fg-secondary);
@@ -619,9 +638,6 @@
                     <fig-field label="Grid lines">
                         <fig-switch id="showLines" checked></fig-switch>
                     </fig-field>
-                    <fig-field label="Readout">
-                        <fig-switch id="showReadout"></fig-switch>
-                    </fig-field>
                     <fig-field label="Specimens">
                         <fig-switch id="showSpecimens" checked></fig-switch>
                     </fig-field>
@@ -643,6 +659,23 @@
                             id="sansFamily"
                             value="Suisse Int'l"
                             placeholder="Suisse Int'l"
+                        ></fig-input-text>
+                    </fig-field>
+                    <!-- Comma-separated % of the frame height, one specimen per
+                         entry. Junk entries are dropped; an empty or unusable
+                         list falls back to the built-in scale. -->
+                    <fig-field label="Mono sizes">
+                        <fig-input-text
+                            id="monoSizes"
+                            value="2"
+                            placeholder="2"
+                        ></fig-input-text>
+                    </fig-field>
+                    <fig-field label="Sans sizes">
+                        <fig-input-text
+                            id="sansSizes"
+                            value="6, 12, 24"
+                            placeholder="6, 12, 24"
                         ></fig-input-text>
                     </fig-field>
                 </fig-group>
@@ -687,6 +720,12 @@
                         Create frame
                     </button>
                 </div>
+                <!-- Copies the previewed grid as the partial-settings JSON that
+                     Mitos accepts on paste, so its ASCII canvas picks up the
+                     same columns, rows, cell shape and export size. -->
+                <button id="copy-mitos" type="button" class="secondary">
+                    Copy config
+                </button>
             </fig-footer>
         </div>
 
@@ -1175,14 +1214,18 @@
                 "edgeCullPct",
                 "cellDensity",
                 "showLines",
-                "showReadout",
                 "showSpecimens",
                 "monoFamily",
                 "sansFamily",
+                "monoSizes",
+                "sansSizes",
             ];
 
             // Which action the single footer button performs, set by the plugin.
             let currentAction = "create";
+            // The last preview payload, kept so "Copy Mitos config" can
+            // serialise the grid the panel is currently showing.
+            let lastPreview = null;
             let suppressChange = false;
 
             // What the user set, as opposed to what is currently displayed. While
@@ -1215,7 +1258,10 @@
                     ? {
                           frameWidth: Math.round(mirrored.width),
                           frameHeight: Math.round(mirrored.height),
-                          frameAspect: presetFor(mirrored.width, mirrored.height),
+                          frameAspect: presetFor(
+                              mirrored.width,
+                              mirrored.height,
+                          ),
                       }
                     : ownFrame;
 
@@ -1256,12 +1302,13 @@
                     // would read "0.25x" as 0)
                     cellDensity: parseFloat($("cellDensity").value) || 1,
                     showLines: $("showLines").checked,
-                    showReadout: $("showReadout").checked,
                     showSpecimens: $("showSpecimens").checked,
                     monoFamily: $("monoFamily").value,
                     sansFamily: $("sansFamily").value,
+                    monoSizes: $("monoSizes").value,
+                    sansSizes: $("sansSizes").value,
                     // Always the user's own settings, never the mirrored size of
-                    // a selected frame — those fields are a readout while a frame
+                    // a selected frame — those fields are read-only while a frame
                     // is bound, so reading them back would overwrite what the
                     // next Create frame should use.
                     frameWidth: ownFrame.frameWidth,
@@ -1291,10 +1338,11 @@
                 edgeCullPct: 20,
                 cellDensity: 1,
                 showLines: true,
-                showReadout: false,
                 showSpecimens: true,
                 monoFamily: "GT America Mono",
                 sansFamily: "Suisse Int'l",
+                monoSizes: "2",
+                sansSizes: "6, 12, 24",
                 frameWidth: 1920,
                 frameAspect: "16:9",
                 frameHeight: 1080,
@@ -1325,10 +1373,11 @@
                 applyEdgeCull();
                 $("cellDensity").value = (p.cellDensity || 1) + "x";
                 $("showLines").checked = p.showLines;
-                $("showReadout").checked = p.showReadout;
                 $("showSpecimens").checked = p.showSpecimens;
                 $("monoFamily").value = p.monoFamily;
                 $("sansFamily").value = p.sansFamily;
+                $("monoSizes").value = p.monoSizes;
+                $("sansSizes").value = p.sansSizes;
                 ownFrame = {
                     frameWidth: p.frameWidth,
                     frameAspect: p.frameAspect,
@@ -1438,10 +1487,11 @@
                 "edgeCullPct",
                 "cellDensity",
                 "showLines",
-                "showReadout",
                 "showSpecimens",
                 "monoFamily",
                 "sansFamily",
+                "monoSizes",
+                "sansSizes",
             ].forEach((id) => {
                 $(id).addEventListener("change", () => paramsChanged(true));
             });
@@ -1465,6 +1515,84 @@
                 });
             });
 
+            // ----- Mitos hand-off --------------------------------------------
+            // Mitos (../mitos) accepts this JSON on paste and merges only the
+            // fields it names, so the rest of its canvas is left alone. The two
+            // constants mirror mitos/app/components/dimension-utils.ts — the
+            // pixel size of one rendered character at Mitos's base font.
+            const MITOS_CHAR_WIDTH = 7.45;
+            const MITOS_FONT_SIZE = 12;
+
+            function mitosConfig(p) {
+                const r4 = (n) => Math.round(n * 10000) / 10000;
+                // The line height that makes a Mitos character cell the same
+                // shape as one grid cell (frameW/cols × frameH/rows). Mitos
+                // rederives its export height from width × content aspect, so
+                // the pasted export size only holds if this is consistent.
+                const lineHeight = r4(
+                    (p.frameH * p.cols * MITOS_CHAR_WIDTH) /
+                        (p.frameW * p.rows * MITOS_FONT_SIZE),
+                );
+                return {
+                    mitos: "grid-config",
+                    version: 1,
+                    output: {
+                        columns: p.cols,
+                        rows: p.rows,
+                        // Mitos's aspect field is pixel width over height;
+                        // with the line height above it is the frame's ratio.
+                        aspectRatio: r4(
+                            (p.cols * MITOS_CHAR_WIDTH) /
+                                (p.rows * MITOS_FONT_SIZE * lineHeight),
+                        ),
+                        useImageAspectRatio: false,
+                    },
+                    // Padding must be zero: the grid runs full bleed, so any
+                    // padding would shrink the cells relative to the frame.
+                    // Width and height are the export size — the frame's own.
+                    export: {
+                        lineHeight: lineHeight,
+                        padding: 0,
+                        width: Math.round(p.frameW),
+                        height: Math.round(p.frameH),
+                    },
+                };
+            }
+
+            // navigator.clipboard is unreliable in Figma's sandboxed iframe,
+            // so stage the text in a textarea and use the legacy copy command,
+            // which works here because it runs inside a real click.
+            function copyToClipboard(text) {
+                const stage = document.createElement("textarea");
+                stage.className = "clipboard-stage";
+                stage.value = text;
+                document.body.appendChild(stage);
+                stage.select();
+                let ok = false;
+                try {
+                    ok = document.execCommand("copy");
+                } catch (e) {
+                    ok = false;
+                }
+                document.body.removeChild(stage);
+                return ok;
+            }
+
+            $("copy-mitos").addEventListener("click", () => {
+                if (!lastPreview) return;
+                const ok = copyToClipboard(
+                    JSON.stringify(mitosConfig(lastPreview), null, 2),
+                );
+                const button = $("copy-mitos");
+                button.textContent = ok
+                    ? "Copied — paste into Mitos"
+                    : "Copy failed";
+                clearTimeout(button._resetLabel);
+                button._resetLabel = setTimeout(() => {
+                    button.textContent = "Copy config";
+                }, 1600);
+            });
+
             // ----- messages from code.ts -----------------------------------------
             window.addEventListener("message", (event) => {
                 const msg = event.data && event.data.pluginMessage;
@@ -1486,15 +1614,16 @@
             // Live preview of the grid the current params would produce, measured
             // against the selected frame (or the "New frame" params if none).
             function renderPreview(p) {
+                lastPreview = p;
                 const px = (n) => (Math.round(n * 100) / 100).toLocaleString();
                 // The reachable column counts change with the margin, gutter,
                 // column count, Pixel snap and its tolerance, so the slider's
                 // stops are replaced rather than fixed at build time. Only
                 // Manual has a ladder; in Solve the grid is the solver's to
                 // choose.
-                // A bound frame turns the Frame group into a readout of that
-                // frame; with nothing selected it goes back to describing what
-                // Create frame would make.
+                // A bound frame turns the Frame group into a read-only mirror of
+                // that frame; with nothing selected it goes back to describing
+                // what Create frame would make.
                 const nextMirror =
                     p.source === "selection"
                         ? { width: p.frameW, height: p.frameH }
