@@ -82,10 +82,12 @@ const previews = () =>
 // Ends an interaction the way a pointer release or a blur does.
 // Settles on a macrotask (see the capture listener in ui.html), so callers await.
 const getSentParams = () => {
-  sent.length = 0
-  $("columnCount").querySelector("input[type=range]").dispatchEvent(new w.Event("input",{bubbles:true}))
-  return sent.filter(x => x.type === "params-changed")[0].params
-}
+  sent.length = 0;
+  $("columnCount")
+    .querySelector("input[type=range]")
+    .dispatchEvent(new w.Event("input", { bubbles: true }));
+  return sent.filter((x) => x.type === "params-changed")[0].params;
+};
 const commit = async (el) => {
   el.dispatchEvent(new w.Event("change", { bubbles: true }));
   await sleep(5);
@@ -111,8 +113,8 @@ setTimeout(async () => {
         .join("|"),
     );
     check(
-      "28 fig-field labels",
-      doc.querySelectorAll(".fig-field-label").length === 28,
+      "29 fig-field labels",
+      doc.querySelectorAll(".fig-field-label").length === 29,
       doc.querySelectorAll(".fig-field-label").length,
     );
     check(
@@ -121,8 +123,8 @@ setTimeout(async () => {
       doc.querySelectorAll("fig-slider input[type=range]").length,
     );
     check(
-      "6 switches",
-      doc.querySelectorAll("fig-switch input[type=checkbox]").length === 6,
+      "5 switches",
+      doc.querySelectorAll("fig-switch input[type=checkbox]").length === 5,
       doc.querySelectorAll("fig-switch input[type=checkbox]").length,
     );
     check(
@@ -461,7 +463,7 @@ setTimeout(async () => {
       "Cells row has no data-mode (always shown)",
       !$("preview-solved").closest("fig-field").hasAttribute("data-mode"),
     );
-    console.log("--- solved readout row ---");
+    console.log("--- solved values row ---");
     send({
       type: "action-state",
       status: "Live editing",
@@ -845,8 +847,9 @@ setTimeout(async () => {
         edgeCullPct: 35,
         cellDensity: 2,
         showLines: false,
-        showReadout: false,
         showSpecimens: false,
+        monoSizes: "3",
+        sansSizes: "5, 10, 20",
         frameWidth: 2560,
         frameAspect: "4:3",
       },
@@ -874,7 +877,8 @@ setTimeout(async () => {
         $("edgeCullPct").value === 35 &&
         $("cellDensity").value === "2x" &&
         $("showLines").checked === false &&
-        $("showReadout").checked === false,
+        $("monoSizes").value === "3" &&
+        $("sansSizes").value === "5, 10, 20",
       [
         $("columnCount").value,
         $("marginCells").value,
@@ -929,6 +933,11 @@ setTimeout(async () => {
       $("aspectTolPct").value,
     );
     check(
+      "legacy/empty params fall back to the built-in specimen sizes",
+      $("monoSizes").value === "2" && $("sansSizes").value === "6, 12, 24",
+      [$("monoSizes").value, $("sansSizes").value].join(" / "),
+    );
+    check(
       "legacy/empty multiples fall back",
       $("marginCells").value === 3 &&
         $("gutterMultiple").value === 1 &&
@@ -953,7 +962,6 @@ setTimeout(async () => {
       "pixelPerfect",
       "edgeCull",
       "showLines",
-      "showReadout",
       "showSpecimens",
     ].forEach((id) => {
       const host = $(id),
@@ -1127,76 +1135,165 @@ setTimeout(async () => {
       );
     }
 
-    console.log("\n=== the Frame group: custom aspect, and mirroring a selection ===")
-  {
-    const stateFor = (extra) => ({ type:"action-state",  
-       status:"",
-      preview: Object.assign({ source:"new frame", frameW:1920, frameH:1080, columns:12,
-        cols:89, rows:25, u:21.57, cellH:43.15, gridW:1920, gridH:1080, deltaPct:0, warn:false,
-        density:1, gutterCells:1, gutterPx:21.57, marginPx:64.7, effectiveMargin:64.7,
-        columnWidth:129.4, columnCells:6, contentWidth:1790, mode:"Manual", solved:false,
-        solvedM:3, solvedK:6, solvedG:1, hRemainder:0, actualAspect:2,
-        targetMarginPx:50, targetGutterPx:20, targetColumns:89,
-        cellLadder:[29,41,53,65,77,89,101], cellColumns:89 }, extra) })
+    console.log(
+      "\n=== the Frame group: custom aspect, and mirroring a selection ===",
+    );
+    {
+      const stateFor = (extra) => ({
+        type: "action-state",
+        status: "",
+        preview: Object.assign(
+          {
+            source: "new frame",
+            frameW: 1920,
+            frameH: 1080,
+            columns: 12,
+            cols: 89,
+            rows: 25,
+            u: 21.57,
+            cellH: 43.15,
+            gridW: 1920,
+            gridH: 1080,
+            deltaPct: 0,
+            warn: false,
+            density: 1,
+            gutterCells: 1,
+            gutterPx: 21.57,
+            marginPx: 64.7,
+            effectiveMargin: 64.7,
+            columnWidth: 129.4,
+            columnCells: 6,
+            contentWidth: 1790,
+            mode: "Manual",
+            solved: false,
+            solvedM: 3,
+            solvedK: 6,
+            solvedG: 1,
+            hRemainder: 0,
+            actualAspect: 2,
+            targetMarginPx: 50,
+            targetGutterPx: 20,
+            targetColumns: 89,
+            cellLadder: [29, 41, 53, 65, 77, 89, 101],
+            cellColumns: 89,
+          },
+          extra,
+        ),
+      });
 
-    // Earlier sections leave a selection mirrored; start from nothing selected.
-    send(stateFor({}))
-    check("Custom is offered as an aspect",
-      [...$("frameAspect").querySelectorAll("option")].map(o=>o.textContent).join(",")
-        === "16:9,4:3,1:1,9:16,Custom",
-      [...$("frameAspect").querySelectorAll("option")].map(o=>o.textContent).join(","))
-    check("the aspect comes before the width in the DOM",
-      $("frameAspect").closest("fig-field").compareDocumentPosition($("frameWidth").closest("fig-field"))
-        & w.Node.DOCUMENT_POSITION_FOLLOWING)
-    check("height is hidden for a preset aspect", $("frameHeightField").hidden)
+      // Earlier sections leave a selection mirrored; start from nothing selected.
+      send(stateFor({}));
+      check(
+        "Custom is offered as an aspect",
+        [...$("frameAspect").querySelectorAll("option")]
+          .map((o) => o.textContent)
+          .join(",") === "16:9,4:3,1:1,9:16,Custom",
+        [...$("frameAspect").querySelectorAll("option")]
+          .map((o) => o.textContent)
+          .join(","),
+      );
+      check(
+        "the aspect comes before the width in the DOM",
+        $("frameAspect")
+          .closest("fig-field")
+          .compareDocumentPosition($("frameWidth").closest("fig-field")) &
+          w.Node.DOCUMENT_POSITION_FOLLOWING,
+      );
+      check(
+        "height is hidden for a preset aspect",
+        $("frameHeightField").hidden,
+      );
 
-    sent.length = 0
-    $("frameAspect").querySelector("select").value = "Custom"
-    $("frameAspect").querySelector("select").dispatchEvent(new w.Event("change",{bubbles:true}))
-    await sleep(5)
-    check("choosing Custom reveals the height field", !$("frameHeightField").hidden)
-    check("...and posts the aspect without reapplying",
-      previews().some(m=>m.params.frameAspect==="Custom") && reapplies().length===0,
-      JSON.stringify(sent.map(x=>[x.type,x.reapply])))
-    const h = $("frameHeight").querySelector("input")
-    h.value = "700"; h.dispatchEvent(new w.Event("input",{bubbles:true}))
-    await sleep(5)
-    check("the height posts as its own param",
-      previews().some(m=>m.params.frameHeight===700),
-      JSON.stringify(previews().map(m=>m.params.frameHeight)))
+      sent.length = 0;
+      $("frameAspect").querySelector("select").value = "Custom";
+      $("frameAspect")
+        .querySelector("select")
+        .dispatchEvent(new w.Event("change", { bubbles: true }));
+      await sleep(5);
+      check(
+        "choosing Custom reveals the height field",
+        !$("frameHeightField").hidden,
+      );
+      check(
+        "...and posts the aspect without reapplying",
+        previews().some((m) => m.params.frameAspect === "Custom") &&
+          reapplies().length === 0,
+        JSON.stringify(sent.map((x) => [x.type, x.reapply])),
+      );
+      const h = $("frameHeight").querySelector("input");
+      h.value = "700";
+      h.dispatchEvent(new w.Event("input", { bubbles: true }));
+      await sleep(5);
+      check(
+        "the height posts as its own param",
+        previews().some((m) => m.params.frameHeight === 700),
+        JSON.stringify(previews().map((m) => m.params.frameHeight)),
+      );
 
-    console.log("--- selecting a frame turns the group into a readout ---")
-    send(stateFor({ source:"selection", frameW:1600, frameH:900 }))
-    check("the fields show the selected frame's real size",
-      $("frameWidth").value === 1600 && $("frameHeight").value === 900,
-      $("frameWidth").value + "x" + $("frameHeight").value)
-    check("...and all three are disabled",
-      $("frameWidth").disabled && $("frameHeight").disabled && $("frameAspect").disabled)
-    check("...the height is shown even though the aspect is a preset",
-      !$("frameHeightField").hidden)
-    check("a 1600x900 frame reads as its matching preset",
-      $("frameAspect").value === "16:9", $("frameAspect").value)
-    send(stateFor({ source:"selection", frameW:1000, frameH:777 }))
-    check("a size matching no preset reads as Custom",
-      $("frameAspect").value === "Custom", $("frameAspect").value)
+      console.log("--- selecting a frame makes the group read-only ---");
+      send(stateFor({ source: "selection", frameW: 1600, frameH: 900 }));
+      check(
+        "the fields show the selected frame's real size",
+        $("frameWidth").value === 1600 && $("frameHeight").value === 900,
+        $("frameWidth").value + "x" + $("frameHeight").value,
+      );
+      check(
+        "...and all three are disabled",
+        $("frameWidth").disabled &&
+          $("frameHeight").disabled &&
+          $("frameAspect").disabled,
+      );
+      check(
+        "...the height is shown even though the aspect is a preset",
+        !$("frameHeightField").hidden,
+      );
+      check(
+        "a 1600x900 frame reads as its matching preset",
+        $("frameAspect").value === "16:9",
+        $("frameAspect").value,
+      );
+      send(stateFor({ source: "selection", frameW: 1000, frameH: 777 }));
+      check(
+        "a size matching no preset reads as Custom",
+        $("frameAspect").value === "Custom",
+        $("frameAspect").value,
+      );
 
-    sent.length = 0
-    check("the mirrored values are not posted as settings",
-      (() => { const m = getSentParams()
-        return m.frameWidth === 1920 && m.frameHeight === 700 && m.frameAspect === "Custom" })(),
-      JSON.stringify(getSentParams()))
+      sent.length = 0;
+      check(
+        "the mirrored values are not posted as settings",
+        (() => {
+          const m = getSentParams();
+          return (
+            m.frameWidth === 1920 &&
+            m.frameHeight === 700 &&
+            m.frameAspect === "Custom"
+          );
+        })(),
+        JSON.stringify(getSentParams()),
+      );
 
-    console.log("--- deselecting restores what the user set ---")
-    send(stateFor({}))
-    check("the user's own width and height come back",
-      $("frameWidth").value === 1920 && $("frameHeight").value === 700,
-      $("frameWidth").value + "x" + $("frameHeight").value)
-    check("...the aspect too", $("frameAspect").value === "Custom", $("frameAspect").value)
-    check("...and the fields are editable again",
-      !$("frameWidth").disabled && !$("frameHeight").disabled && !$("frameAspect").disabled)
-  }
+      console.log("--- deselecting restores what the user set ---");
+      send(stateFor({}));
+      check(
+        "the user's own width and height come back",
+        $("frameWidth").value === 1920 && $("frameHeight").value === 700,
+        $("frameWidth").value + "x" + $("frameHeight").value,
+      );
+      check(
+        "...the aspect too",
+        $("frameAspect").value === "Custom",
+        $("frameAspect").value,
+      );
+      check(
+        "...and the fields are editable again",
+        !$("frameWidth").disabled &&
+          !$("frameHeight").disabled &&
+          !$("frameAspect").disabled,
+      );
+    }
 
-  console.log("\n=== Advanced group is a real disclosure ===");
+    console.log("\n=== Advanced group is a real disclosure ===");
     {
       const adv = [...doc.querySelectorAll("fig-group")].find(
         (g) => g.getAttribute("name") === "Advanced",
@@ -1220,14 +1317,13 @@ setTimeout(async () => {
         header.getAttribute("aria-expanded"),
       );
       check(
-        "it holds the eight lesser-used controls",
+        "it holds the seven lesser-used controls",
         [
           "edgeCull",
           "edgeCullPct",
           "cellAspect",
           "cellDensity",
           "showLines",
-          "showReadout",
           "showSpecimens",
         ].every((id) => adv.contains($(id))) &&
           adv.contains($("preview-solved")),
@@ -1237,7 +1333,6 @@ setTimeout(async () => {
           "cellAspect",
           "cellDensity",
           "showLines",
-          "showReadout",
           "showSpecimens",
         ]
           .filter((id) => !adv.contains($(id)))
@@ -1279,6 +1374,121 @@ setTimeout(async () => {
       check("clicking again collapses it", adv.hasAttribute("collapsed"));
       // Leave it open: the switch-click checks below need a reachable control.
       header.dispatchEvent(new w.Event("click", { bubbles: true }));
+    }
+
+    console.log("\n=== Copy Mitos config ===");
+    {
+      const copyButton = $("copy-mitos");
+      check("the copy button exists in the footer", !!copyButton);
+      check(
+        "...as a secondary non-submit button",
+        copyButton.type === "button" &&
+          copyButton.classList.contains("secondary"),
+      );
+
+      // jsdom has no execCommand; stub it to capture what would be copied.
+      let copied = null;
+      doc.execCommand = (cmd) => {
+        if (cmd !== "copy") return false;
+        copied = doc.querySelector("textarea.clipboard-stage").value;
+        return true;
+      };
+
+      // A grid the plugin could really produce: 1920×1080, 96 cells across,
+      // 25 rows. The expected numbers below are re-derived from Mitos's own
+      // formulas (dimension-utils.ts: CHAR_WIDTH 7.45, FONT_SIZE 12) rather
+      // than hard-coded from the implementation.
+      const pvMitos = Object.assign({}, pvSolve, {
+        frameW: 1920,
+        frameH: 1080,
+        cols: 96,
+        rows: 25,
+      });
+      send({ type: "action-state", status: "", preview: pvMitos });
+      copyButton.dispatchEvent(new w.Event("click", { bubbles: true }));
+
+      check("clicking copies something", copied !== null);
+      check(
+        "the staging textarea is removed afterwards",
+        !doc.querySelector("textarea.clipboard-stage"),
+      );
+      check(
+        "the button confirms, then offers to copy again",
+        /Copied/.test(copyButton.textContent),
+        copyButton.textContent,
+      );
+      await sleep(1700);
+      check(
+        "...label resets after the confirmation",
+        copyButton.textContent.trim() === "Copy config",
+        copyButton.textContent,
+      );
+
+      const cfg = JSON.parse(copied);
+      check(
+        "the payload is tagged for Mitos's paste handler",
+        cfg.mitos === "grid-config" && cfg.version === 1,
+        copied.slice(0, 60),
+      );
+      check(
+        "columns and rows mirror the previewed cell grid",
+        cfg.output.columns === 96 && cfg.output.rows === 25,
+        JSON.stringify(cfg.output),
+      );
+      check(
+        "image aspect override is disabled",
+        cfg.output.useImageAspectRatio === false,
+      );
+      check(
+        "padding is zero (the grid runs full bleed)",
+        cfg.export.padding === 0,
+      );
+      // Independent derivation: the line height that makes one Mitos character
+      // cell the same shape as one grid cell.
+      const CHAR_W = 7.45;
+      const FONT_S = 12;
+      const wantLh = (1080 * 96 * CHAR_W) / (1920 * 25 * FONT_S);
+      check(
+        "line height matches the cell shape to 4 decimals",
+        Math.abs(cfg.export.lineHeight - wantLh) <= 0.00005,
+        cfg.export.lineHeight + " vs " + wantLh,
+      );
+      check(
+        "export size is the frame size",
+        cfg.export.width === 1920 && cfg.export.height === 1080,
+        JSON.stringify(cfg.export),
+      );
+      // The round trip that makes the export size stick in Mitos: it rederives
+      // height = width × (rows·FONT_SIZE·lineHeight)/(cols·CHAR_WIDTH).
+      const derivedH = Math.round(
+        1920 * ((25 * FONT_S * cfg.export.lineHeight) / (96 * CHAR_W)),
+      );
+      check(
+        "Mitos's derive-height-from-width lands back on the frame height",
+        derivedH === 1080,
+        derivedH,
+      );
+      // And its locked-aspect sync must not move the pasted row count.
+      const syncedRows = Math.round(
+        (96 * CHAR_W) /
+          (cfg.output.aspectRatio * FONT_S * cfg.export.lineHeight),
+      );
+      check(
+        "Mitos's aspect-lock sync keeps the pasted rows",
+        syncedRows === 25,
+        syncedRows,
+      );
+
+      // A failed copy must say so rather than claim success.
+      doc.execCommand = () => false;
+      copyButton.dispatchEvent(new w.Event("click", { bubbles: true }));
+      check(
+        "a refused copy reports failure",
+        /failed/i.test(copyButton.textContent),
+        copyButton.textContent,
+      );
+      await sleep(1700); // let the label reset before the error check below
+      delete doc.execCommand;
     }
 
     console.log("\n=== final error check ===");

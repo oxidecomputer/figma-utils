@@ -47,13 +47,17 @@ interface Params {
   aspectTolPct: number;
   cellDensity: number; // 1 | 2 | 3 — cells per gutter, i.e. cell-grid fineness
   showLines: boolean; // draw the grid as real vector layers
-  showReadout: boolean; // render the computed-values readout
   showSpecimens: boolean; // render the type specimens
   // Font families for the char grid / mono specimen and the sans specimens. Only
   // the family is asked for — the style is resolved per family, since a family's
   // regular is not reliably called "Regular" (GT America Mono's is "Regular OCC").
   monoFamily: string;
   sansFamily: string;
+  // Specimen sizes as % of the frame height, comma-separated free text ("6, 12,
+  // 24") — one specimen per entry, so the count is the user's choice rather
+  // than a fixed set of fields. See parseSizesPct for the fallback rules.
+  monoSizes: string;
+  sansSizes: string;
   // All three are used only by the "create frame" action. When a frame is
   // selected the panel mirrors its real size into these fields instead, read
   // only, so they always describe the frame in front of you.
@@ -96,9 +100,9 @@ interface FontProbe {
   bearingsPer100: number;
 }
 
-// Vertical metrics of the readout's sans face, used to seat its baselines on
-// the cell grid.
-interface ReadoutProbe {
+// Vertical metrics of a text face, used to seat its baselines on the cell
+// grid.
+interface MetricsProbe {
   family: string;
   style: string;
   autoPer100: number; // Figma's automatic line height at fontSize 100
@@ -109,7 +113,6 @@ interface StoredData {
   params: Params;
   state: {
     charGridId: string | null;
-    readoutId: string | null;
     linesId?: string | null;
     specimensId?: string | null;
     // The families the cached probes were measured against. Probes are expensive
@@ -117,22 +120,14 @@ interface StoredData {
     probedMono?: string;
     probedSans?: string;
     fontProbe: FontProbe | null;
-    readoutProbe?: ReadoutProbe | null;
-    monoProbe?: ReadoutProbe | null;
-    sansProbe?: ReadoutProbe | null;
+    monoProbe?: MetricsProbe | null;
+    sansProbe?: MetricsProbe | null;
   };
 }
 
 const DATA_KEY = "dualGrid";
 const MONO_FONT: FontName = { family: "GT America Mono", style: "Regular OCC" };
 
-// The readout is set to two lines per cell, so its line height is half a cell
-// and its type size is a fixed share of that line box.
-const READOUT_LINES_PER_CELL = 2;
-const READOUT_FONT_SCALE = 0.7; // fontSize as a share of the line height
-// The first baseline the readout should sit on, counted in cells from the top
-// of the row grid — keeps the text clear of the frame edge.
-const READOUT_START_CELL = 2;
 // Share of the font's full (ascent + descent) box taken by the ascent. Figma
 // exposes no baseline metric, so this is the one assumed value; 0.80 is exact
 // for Inter (1984/2048 asc, 494/2048 desc) and holds across Latin UI sans
@@ -156,54 +151,99 @@ function opticalTrackingPct(fontSize: number): number {
 // Mono is set uppercase at a flat 4% per the design system's mono scale.
 const MONO_TRACKING_PCT = 4;
 
-// Each specimen is sized as a proportion of the frame height, then snapped to a
-// whole multiple of the cell height so its line height still lands on the grid.
-// Sizing from the frame rather than counting cells keeps the specimen sheet
-// looking the same whatever the cell grid is doing underneath — a fine grid no
-// longer shrinks the display sizes to nothing.
-//
-// The font size is a share of that line box, tightening as the sizes grow —
-// mirroring the reference scale, where small text runs ~1.35× leading and display
-// text ~0.9×.
-const SPECIMENS: {
+// Each specimen is sized as a proportion of the frame height (the panel's
+// Mono/Sans sizes, in %), then snapped to a whole multiple of the cell height
+// so its line height still lands on the grid. Sizing from the frame rather
+// than counting cells keeps the specimen sheet looking the same whatever the
+// cell grid is doing underneath — a fine grid no longer shrinks the display
+// sizes to nothing.
+interface SpecimenSpec {
   name: string;
   face: "mono" | "sans";
   heightRatio: number; // share of the frame height, before snapping
   scale: number; // fontSize as a share of the snapped line height
   text: string;
-}[] = [
-  {
-    name: "Mono 2%",
-    face: "mono",
-    heightRatio: 0.02,
-    scale: 0.62,
-    text: "GT America Mono · 0123456789",
-  },
-  {
-    name: "Sans 6%",
-    face: "sans",
-    heightRatio: 0.06,
-    scale: 0.82,
-    text: "Six percent of the height",
-  },
-  {
-    name: "Sans 12%",
-    face: "sans",
-    heightRatio: 0.12,
-    scale: 0.92,
-    text: "Twelve percent",
-  },
-  {
-    name: "Sans 24%",
-    face: "sans",
-    heightRatio: 0.24,
-    scale: 1.0,
-    text: "Display",
-  },
+}
+
+// fontSize as a share of the line box, tightening as the sizes grow —
+// mirroring the reference scale, where small text runs ~1.35× leading and
+// display text ~0.9×. Custom sizes interpolate between the reference points
+// (clamped at the ends), so an in-between ask gets an in-between leading.
+const SANS_SCALE_CURVE: Array<[number, number]> = [
+  [0.06, 0.82],
+  [0.12, 0.92],
+  [0.24, 1.0],
+];
+// Mono's reference point is the 2% caption at 0.62 — caption-loose. A larger
+// mono ask drifts toward the sans leading rather than staying that loose.
+const MONO_SCALE_CURVE: Array<[number, number]> = [
+  [0.02, 0.62],
+  [0.12, 0.8],
 ];
 
-// Cell row the specimen stack starts on. The readout sits off to the right rather
-// than above it, so the two never collide.
+function scaleAt(curve: Array<[number, number]>, ratio: number): number {
+  if (ratio <= curve[0][0]) return curve[0][1];
+  for (let i = 1; i < curve.length; i++) {
+    if (ratio <= curve[i][0]) {
+      const [x0, y0] = curve[i - 1];
+      const [x1, y1] = curve[i];
+      return y0 + ((ratio - x0) / (x1 - x0)) * (y1 - y0);
+    }
+  }
+  return curve[curve.length - 1][1];
+}
+
+// Junk entries in the size list are dropped rather than erroring; if nothing
+// usable is left the built-in scale applies, so a half-typed field never
+// blanks the sheet. Deduped and ascending: the placer stacks small-to-large,
+// and a duplicate size would produce two layers of the same name fighting
+// over one node.
+const MAX_SPECIMENS = 8; // per face — a longer stack cannot fit a frame anyway
+function parseSizesPct(raw: string | undefined, fallback: string): number[] {
+  const parse = (s: string) =>
+    s
+      .split(/[,\s]+/)
+      .map((t) => Number(t.replace("%", "")))
+      .filter((n) => Number.isFinite(n) && n >= 0.5 && n <= 100);
+  const asked = parse(typeof raw === "string" ? raw : "");
+  const sizes = asked.length ? asked : parse(fallback);
+  return Array.from(new Set(sizes))
+    .sort((a, b) => a - b)
+    .slice(0, MAX_SPECIMENS);
+}
+
+// Placeholder text sized to the block it fills — display sizes get a word,
+// small sizes a sentence. Only written on creation, so anything typed over it
+// survives reapplies.
+function sansSpecimenText(pct: number): string {
+  if (pct >= 16) return "Display";
+  if (pct >= 8) return `${pct} percent`;
+  return `${pct} percent of the height`;
+}
+
+function specimensOf(p: Params): SpecimenSpec[] {
+  const mono = parseSizesPct(p.monoSizes, DEFAULT_PARAMS.monoSizes).map(
+    (pct): SpecimenSpec => ({
+      name: `Mono ${pct}%`,
+      face: "mono",
+      heightRatio: pct / 100,
+      scale: scaleAt(MONO_SCALE_CURVE, pct / 100),
+      text: "GT America Mono · 0123456789",
+    }),
+  );
+  const sans = parseSizesPct(p.sansSizes, DEFAULT_PARAMS.sansSizes).map(
+    (pct): SpecimenSpec => ({
+      name: `Sans ${pct}%`,
+      face: "sans",
+      heightRatio: pct / 100,
+      scale: scaleAt(SANS_SCALE_CURVE, pct / 100),
+      text: sansSpecimenText(pct),
+    }),
+  );
+  return mono.concat(sans);
+}
+
+// Cell row the specimen stack starts on.
 const SPECIMEN_START_CELL = 1;
 
 const PANEL_WIDTH = 280;
@@ -246,12 +286,12 @@ const DEFAULT_PARAMS: Params = {
   aspectTolPct: 5,
   cellDensity: 1,
   showLines: true,
-  // Generated and kept up to date, but hidden until asked for — it is reference
-  // data rather than part of the design.
-  showReadout: false,
   showSpecimens: true,
   monoFamily: MONO_FONT.family,
   sansFamily: SANS_FONT.family,
+  // The reference specimen scale: a 2% mono caption, then sans at 6/12/24%.
+  monoSizes: "2",
+  sansSizes: "6, 12, 24",
   frameWidth: 1920,
   frameAspect: "16:9",
   frameHeight: 1080, // 1920 at 16:9, so switching to Custom changes nothing
@@ -480,7 +520,7 @@ function hex(value: string): RGB {
 }
 
 const COLOR_BG = hex("#000000"); // the frame fill, on Create frame
-const COLOR_TEXT = hex("#FFFFFF"); // readout and specimen text
+const COLOR_TEXT = hex("#FFFFFF"); // specimen text
 const COLOR_CHAR = hex("#333333"); // the ASCII char grid
 const COLOR_LINES = hex("#666666"); // the drawn cell-grid strokes
 
@@ -571,7 +611,7 @@ function betterFit(a: Solution, b: Solution): boolean {
 // responsive control: nudging one visibly changes the grid, which a pixel value
 // could not do without breaking the alignment.
 //
-// The pixel sizes are reported back in the readout and the panel.
+// The pixel sizes are reported back in the panel.
 function computeGrid(p: Params, W: number, H: number): GridResult {
   const c = columnCountOf(p);
   const d = clampDensity(p.cellDensity);
@@ -933,15 +973,10 @@ async function probeFont(family: string): Promise<FontProbe> {
   };
 }
 
-// Measures the readout face's automatic line height at size 100, which is the
-// font's ascent + descent (+ any line gap). Scaled down, this gives the em box
-// Figma centres inside a fixed line height — the basis for baseline placement.
-async function probeReadoutFont(): Promise<ReadoutProbe> {
-  return probeMetrics(await resolveReadoutFont());
-}
-
-// Same measurement for an already-resolved face.
-async function probeMetrics(font: FontName): Promise<ReadoutProbe> {
+// Measures a face's automatic line height at size 100, which is the font's
+// ascent + descent (+ any line gap). Scaled down, this gives the em box Figma
+// centres inside a fixed line height — the basis for baseline placement.
+async function probeMetrics(font: FontName): Promise<MetricsProbe> {
   await figma.loadFontAsync(font);
 
   const probe = figma.createText();
@@ -1005,7 +1040,7 @@ async function measureBaselineOffset(
 function firstBaselineOffset(
   lineHeight: number,
   fontSize: number,
-  probe: ReadoutProbe,
+  probe: MetricsProbe,
 ): number {
   const emBox = (probe.autoPer100 / 100) * fontSize;
   const ascent = emBox * ASCENT_SHARE;
@@ -1017,15 +1052,9 @@ function firstBaselineOffset(
 // ---------------------------------------------------------------------------
 
 const CHAR_GRID_NAME = "Char Grid";
-const READOUT_NAME = "Readout";
 const GRID_LINES_NAME = "Grid Lines";
 const SPECIMENS_NAME = "Type Specimens";
-const GENERATED_NAMES = [
-  CHAR_GRID_NAME,
-  READOUT_NAME,
-  GRID_LINES_NAME,
-  SPECIMENS_NAME,
-];
+const GENERATED_NAMES = [CHAR_GRID_NAME, GRID_LINES_NAME, SPECIMENS_NAME];
 
 function isInside(node: BaseNode, frame: FrameNode): boolean {
   let current: BaseNode | null = node;
@@ -1148,143 +1177,6 @@ async function ensureCharGrid(
   node.fills = [{ type: "SOLID", color: COLOR_CHAR }];
 
   return node.id;
-}
-
-async function ensureReadout(
-  frame: FrameNode,
-  p: Params,
-  g: GridResult,
-  probe: FontProbe,
-  readoutProbe: ReadoutProbe,
-  existingId: string | null,
-): Promise<string> {
-  let node = (await claimLayer(
-    frame,
-    READOUT_NAME,
-    "TEXT",
-    existingId,
-  )) as TextNode | null;
-  if (!node) {
-    node = figma.createText();
-    node.name = READOUT_NAME;
-    // Lives inside the frame, so x/y below are frame-relative.
-    frame.appendChild(node);
-  }
-
-  const font: FontName = {
-    family: readoutProbe.family,
-    style: readoutProbe.style,
-  };
-  await figma.loadFontAsync(font);
-  node.fontName = font;
-
-  // Type scales with the cell: two lines of readout per cell height.
-  const lineHeight = g.cellH / READOUT_LINES_PER_CELL;
-  const fontSize = lineHeight * READOUT_FONT_SCALE;
-  node.fontSize = fontSize;
-  node.lineHeight = { value: lineHeight, unit: "PIXELS" };
-  node.textAlignHorizontal = "LEFT";
-  node.textAlignVertical = "TOP";
-  node.textAutoResize = "WIDTH_AND_HEIGHT";
-  node.characters = buildReadoutText(p, g, frame.width, frame.height, probe);
-  node.fills = [{ type: "SOLID", color: COLOR_TEXT }];
-  // Kept up to date even while hidden, so re-enabling shows current values.
-  node.visible = flag(p.showReadout, DEFAULT_PARAMS.showReadout);
-
-  // Seat the first baseline exactly on a cell grid line. Because the line
-  // height is half a cell, every following baseline lands on a half-cell line
-  // and every second one back on a full cell line.
-  const gridTop = g.rowOffset;
-  const targetBaseline = gridTop + READOUT_START_CELL * g.cellH;
-  // Parked at the top-right of the content area — the specimens run down the
-  // left — and snapped left to a cell line so it stays on the grid.
-  const slack = Math.max(0, g.contentWidth - node.width);
-  node.x = g.effectiveMargin + Math.floor(slack / g.u + 1e-9) * g.u;
-  const measuredBase = await measureBaselineOffset(font, fontSize, lineHeight);
-  node.y =
-    targetBaseline -
-    (measuredBase !== null
-      ? measuredBase
-      : firstBaselineOffset(lineHeight, fontSize, readoutProbe));
-
-  return node.id;
-}
-
-function buildReadoutText(
-  p: Params,
-  g: GridResult,
-  W: number,
-  H: number,
-  probe: FontProbe,
-): string {
-  const c = columnCountOf(p);
-  const lines = [
-    `${c} columns · ${p.mode}${g.solved ? " (solved)" : ""} · a=${p.cellAspect}`,
-    `Frame: ${Math.round(W)}×${Math.round(H)}px (aspect ${(W / H).toFixed(3)})`,
-    `N = 2(${g.solvedM}) + ${c}(${g.solvedK}) + ${c - 1}(${g.solvedG}) = ${g.N}`,
-    `u = ${Math.round(W)} / ${g.N} = ${g.u.toFixed(3)}px per cell`,
-    `Content width: ${g.contentWidth.toFixed(2)}px`,
-    `Column width: ${g.columnWidth.toFixed(2)}px (${g.columnCells} cells)`,
-    `Gutter width: ${g.gutterWidth.toFixed(2)}px (${g.cellsPerGutter} cell${g.cellsPerGutter === 1 ? "" : "s"})${
-      g.solved ? ` — asked ${p.targetGutterPx}px` : ""
-    }`,
-    `Margin: ${g.margin.toFixed(2)}px (${g.solvedM} cells)${
-      g.solved ? ` — asked ${p.targetMarginPx}px` : ""
-    }${
-      Math.abs(g.hRemainder) > 1e-9
-        ? ` — effective ${g.effectiveMargin.toFixed(2)}px`
-        : ""
-    }`,
-    `Rows: ${g.rows}`,
-    `Cell height: ${g.cellH.toFixed(2)}px`,
-    `Aspect target ${p.cellAspect} → actual ${g.actualAspect.toFixed(3)} (Δ ${g.deltaPct.toFixed(2)}%)${
-      g.warn ? "  ⚠ deviation > 1%" : ""
-    }`,
-  ];
-  if (g.solved) {
-    lines.push(
-      `Cell columns: ${g.N} — asked ${Math.round(p.targetColumns || 0)}`,
-    );
-  }
-  if (p.pixelPerfect) {
-    // What the whole-pixel snap did: snapped values are integers, anything
-    // outside the tolerance keeps its exact fraction.
-    const tol = snapToleranceOf(p);
-    const state = (v: number) =>
-      Number.isInteger(v) ? `${v}px` : `kept exact (${v.toFixed(3)}px)`;
-    lines.push(
-      `Pixel snap ±${tol}px/cell: cell ${state(g.u)}, row ${state(g.cellH)}`,
-    );
-  }
-  if (Math.abs(g.vRemainder) > 1e-9 && !p.snapRows) {
-    lines.push(`Partial row at the bottom: ${g.vRemainder.toFixed(2)}px`);
-  }
-  return lines.join("\n");
-}
-
-async function findTextNode(id: string): Promise<TextNode | null> {
-  const node = await figma.getNodeByIdAsync(id);
-  return node && node.type === "TEXT" ? (node as TextNode) : null;
-}
-
-// The readout is prose, not a grid, so it uses a standard sans — only the char
-// grid needs the monospace metrics.
-async function resolveReadoutFont(): Promise<FontName> {
-  const available = await figma.listAvailableFontsAsync();
-  const has = (f: FontName) =>
-    available.some(
-      (a) => a.fontName.family === f.family && a.fontName.style === f.style,
-    );
-  const preferred: FontName[] = [
-    { family: "Inter", style: "Regular" },
-    { family: "Suisse Int'l", style: "Regular" },
-    { family: "Helvetica Neue", style: "Regular" },
-  ];
-  for (const font of preferred) {
-    if (has(font)) return font;
-  }
-  const regular = available.find((f) => f.fontName.style === "Regular");
-  return (regular || available[0]).fontName;
 }
 
 // ---------------------------------------------------------------------------
@@ -1420,8 +1312,8 @@ async function ensureSpecimens(
   frame: FrameNode,
   g: GridResult,
   p: Params,
-  monoProbe: ReadoutProbe,
-  sansProbe: ReadoutProbe,
+  monoProbe: MetricsProbe,
+  sansProbe: MetricsProbe,
   existingId: string | null,
 ): Promise<string> {
   let container = (await claimLayer(
@@ -1456,7 +1348,7 @@ async function ensureSpecimens(
 
   // Size each specimen from the frame height, then snap to whole cells so the
   // line height still lands on the grid.
-  const sized = SPECIMENS.map((spec) => ({
+  const sized = specimensOf(p).map((spec) => ({
     spec,
     cells: Math.max(1, Math.round((frame.height * spec.heightRatio) / g.cellH)),
   }));
@@ -1529,7 +1421,7 @@ async function ensureSpecimens(
   // Reuse the node of that name if there is one, else make it. `characters` is
   // written only on creation, so edited specimen text survives a reapply.
   const place = async (
-    spec: (typeof SPECIMENS)[number],
+    spec: SpecimenSpec,
     mult: number,
     baselineCell: number,
   ): Promise<void> => {
@@ -1622,8 +1514,6 @@ async function applyGrids(frame: FrameNode, p: Params): Promise<void> {
       : null;
 
   const fontProbe = (cache && cache.fontProbe) || (await probeFont(monoWanted));
-  const readoutProbe =
-    (cache && cache.readoutProbe) || (await probeReadoutFont());
   // Metrics for the specimen faces: the char grid's mono, and the sans.
   const monoProbe =
     (cache && cache.monoProbe) ||
@@ -1644,14 +1534,6 @@ async function applyGrids(frame: FrameNode, p: Params): Promise<void> {
     p,
     fontProbe,
     (stored && stored.state.charGridId) || null,
-  );
-  const readoutId = await ensureReadout(
-    frame,
-    p,
-    g,
-    fontProbe,
-    readoutProbe,
-    (stored && stored.state.readoutId) || null,
   );
 
   const linesId = await ensureGridLines(
@@ -1677,11 +1559,9 @@ async function applyGrids(frame: FrameNode, p: Params): Promise<void> {
       probedMono: monoWanted,
       probedSans: sansWanted,
       charGridId,
-      readoutId,
       linesId,
       specimensId,
       fontProbe,
-      readoutProbe,
       monoProbe,
       sansProbe,
     },
@@ -1695,7 +1575,6 @@ async function removeGrids(frame: FrameNode): Promise<void> {
   if (stored) {
     for (const id of [
       stored.state.charGridId,
-      stored.state.readoutId,
       stored.state.linesId,
       stored.state.specimensId,
     ]) {

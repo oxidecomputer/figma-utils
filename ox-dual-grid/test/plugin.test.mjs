@@ -336,7 +336,6 @@ const P = {
   edgeCullPct: 20,
   cellDensity: 1,
   showLines: true,
-  showReadout: true,
   showSpecimens: true,
   frameWidth: 1920,
   frameAspect: "16:9",
@@ -391,8 +390,8 @@ check(
   frame0.layoutGrids.every((g) => "gutterSize" in g),
 );
 check(
-  "4 layers: char grid, readout, lines, specimens",
-  frame0.children.length === 4,
+  "3 layers: char grid, lines, specimens",
+  frame0.children.length === 3,
   frame0.children.map((c) => c.name).join(","),
 );
 
@@ -1246,51 +1245,18 @@ for (const [w, h] of [
   );
 }
 
-console.log("\n=== readout reflects the px model ===");
-{
-  const { fr } = await apply(1920, 1080, { cellDensity: 2 });
-  const t = layer(fr, "Readout").characters;
-  check(
-    "first line states columns + mode",
-    /12 columns · Manual/.test(t),
-    t.split("\n")[0],
-  );
-  check(
-    "states N = 2m + ck + (c-1)g",
-    /N = 2\(\d+\) \+ 12\(\d+\) \+ 11\(\d+\) = \d+/.test(t),
-    (t.match(/N = .*/) || [""])[0],
-  );
-  check(
-    "states u = W / N",
-    /u = 1920 \/ \d+ = /.test(t),
-    (t.match(/u = .*/) || [""])[0],
-  );
-  check(
-    "reports column width in cells",
-    /cells\)/.test(t),
-    (t.match(/Column width.*/) || [""])[0],
-  );
-  check(
-    "reports the margin in px AND cells",
-    /Margin: [\d.]+px \(\d+ cells\)/.test(t),
-    (t.match(/Margin.*/) || [""])[0],
-  );
-  check("no stale multiple language (k=, m=, g=)", !/\bk=|\bm=|\bg=/.test(t));
-}
-
 console.log("\n=== toggles + remove still work ===");
 {
   const { fr } = await apply(1920, 1080);
   page.selection = [fr];
   await uiHandler({
     type: "params-changed",
-    params: { ...P, showLines: false, showReadout: false },
+    params: { ...P, showLines: false },
     reapply: true,
   });
   check(
-    "both toggles hide their layers",
-    layer(fr, "Grid Lines").visible === false &&
-      layer(fr, "Readout").visible === false,
+    "the lines toggle hides its layer",
+    layer(fr, "Grid Lines").visible === false,
   );
   await uiHandler({ type: "action", action: "remove", params: P });
   check(
@@ -1494,8 +1460,7 @@ console.log("--- specimens toggle ---");
   );
   check(
     "other layers unaffected",
-    layer(fr, "Grid Lines").visible === true &&
-      layer(fr, "Readout").visible === true,
+    layer(fr, "Grid Lines").visible === true,
   );
   await uiHandler({
     type: "params-changed",
@@ -1532,44 +1497,10 @@ console.log("--- specimens scale with the cell size ---");
   );
 }
 
-console.log("\n=== readout parks top-right, clear of the specimens ===");
+console.log("\n=== specimens stay inside the frame ===");
 {
-  const { fr, pv } = await apply(1920, 1080);
-  const ro = layer(fr, "Readout"),
-    spec = layer(fr, "Type Specimens");
-  const cellOrigin = pv.hRemainder / 2;
-  check(
-    "readout x is on a cell line",
-    (() => {
-      const steps = (ro.x - cellOrigin) / pv.u;
-      return Math.abs(steps - Math.round(steps)) < 1e-6;
-    })(),
-    "x=" +
-      ro.x +
-      " cellOrigin=" +
-      cellOrigin +
-      " steps=" +
-      ((ro.x - cellOrigin) / pv.u).toFixed(4),
-  );
-  const contentR = pv.effectiveMargin + pv.contentWidth;
-  check(
-    "readout sits inside the content area",
-    ro.x >= pv.effectiveMargin - 1e-9 && ro.x + ro.width <= contentR + 1,
-    "x=" +
-      ro.x.toFixed(1) +
-      " right=" +
-      (ro.x + ro.width).toFixed(1) +
-      " content=" +
-      pv.effectiveMargin +
-      ".." +
-      contentR,
-  );
-  check(
-    "readout does not overlap the specimen column horizontally",
-    ro.x >= spec.children[0].x + spec.children[0].width - 1e-6 ||
-      ro.x > pv.effectiveMargin,
-    "readout x=" + ro.x.toFixed(1) + " specimen x=" + spec.children[0].x,
-  );
+  const { fr } = await apply(1920, 1080);
+  const spec = layer(fr, "Type Specimens");
   const last = spec.children[spec.children.length - 1];
   check(
     "the largest included specimen fits inside the frame",
@@ -1666,16 +1597,6 @@ console.log("\n=== SPECIMEN baselines measured exactly (not estimated) ===");
       "row " + steps.toFixed(6),
     );
   });
-  const ro = layer(fr, "Readout");
-  const L = ro.lineHeight.value,
-    emBox = 1.21 * ro.fontSize;
-  const rbase = ro.y + (L - emBox) / 2 + emBox * 0.8;
-  const rsteps = (rbase - pv.rowOffset) / pv.cellH;
-  check(
-    "readout first baseline on a full cell line",
-    Math.abs(rsteps - Math.round(rsteps)) < 1e-6,
-    "row " + rsteps.toFixed(6),
-  );
 }
 
 console.log("--- baseline alignment holds at every cell density ---");
@@ -1956,26 +1877,6 @@ console.log("--- no target can make the solver fail ---");
   );
 }
 
-console.log("--- the readout reports the column ask ---");
-{
-  const { fr, pv } = await apply(1920, 1080, {
-    mode: "Solve",
-    targetMarginPx: 50,
-    targetGutterPx: 20,
-    targetColumns: 120,
-  });
-  const t = layer(fr, "Readout").characters;
-  check(
-    "readout names both the achieved count and the ask",
-    new RegExp("Cell columns: " + pv.cols + " — asked 120").test(t),
-    (t.match(/Cell columns:.*/) || [""])[0],
-  );
-  check(
-    "and no longer mentions a tolerance or a minimum cell",
-    !/tolerance|minimum cell/.test(t),
-  );
-}
-
 console.log("--- solver works for other column counts and frames ---");
 for (const [c, w, h] of [
   [6, 1440, 900],
@@ -2003,32 +1904,6 @@ for (const [c, w, h] of [
         (c - 1) * fr.layoutGrids[0].gutterSize -
         pv.cols * pv.u,
     ) < 1e-6,
-  );
-}
-
-console.log("--- readout reports the solve ---");
-{
-  const { fr } = await apply(1920, 1080, {
-    mode: "Solve",
-    targetMarginPx: 100,
-    targetGutterPx: 20,
-  });
-  const t = layer(fr, "Readout").characters;
-  check("says Solve (solved)", /Solve \(solved\)/.test(t), t.split("\n")[0]);
-  check(
-    "shows the asked margin",
-    /asked 100px/.test(t),
-    (t.match(/Margin.*/) || [""])[0],
-  );
-  check(
-    "shows the asked gutter",
-    /asked 20px/.test(t),
-    (t.match(/Gutter.*/) || [""])[0],
-  );
-  check(
-    "N line uses the solved multiples",
-    /N = 2\(\d+\) \+ 12\(\d+\) \+ 11\(\d+\) = \d+/.test(t),
-    (t.match(/N = .*/) || [""])[0],
   );
 }
 
@@ -2114,56 +1989,6 @@ console.log("\n=== the aspect is reported, not enforced ===");
       typeof plain.pv.actualAspect === "number",
     plain.pv.deltaPct,
   );
-}
-
-console.log("\n=== readout ships hidden by default ===");
-{
-  // Apply with the plugin's own defaults rather than the test params.
-  const bare = { ...P };
-  delete bare.showReadout;
-  const fr = makeFrame(1920, 1080);
-  page.appendChild(fr);
-  page.selection = [fr];
-  await uiHandler({ type: "action", action: "apply", params: bare });
-  const ro = layer(fr, "Readout");
-  check(
-    "the Readout layer is still generated",
-    !!ro && !ro.removed,
-    ro && ro.name,
-  );
-  check("...but hidden", ro.visible === false, ro.visible);
-  check(
-    "...and its content is current, ready to be shown",
-    /N = 2\(/.test(ro.characters),
-  );
-  check(
-    "grid lines and specimens remain visible",
-    layer(fr, "Grid Lines").visible === true &&
-      layer(fr, "Type Specimens").visible === true,
-  );
-  check(
-    "all four layers still exist",
-    fr.children.length === 4,
-    fr.children.map((c) => c.name).join(","),
-  );
-
-  // Turning it on works without a reapply of anything else.
-  page.selection = [fr];
-  await uiHandler({
-    type: "params-changed",
-    params: { ...bare, showReadout: true },
-    reapply: true,
-  });
-  check(
-    "switching it on reveals the same node",
-    layer(fr, "Readout").visible === true && layer(fr, "Readout").id === ro.id,
-  );
-  await uiHandler({
-    type: "params-changed",
-    params: { ...bare, showReadout: false },
-    reapply: true,
-  });
-  check("and off again", layer(fr, "Readout").visible === false);
 }
 
 console.log("\n=== new defaults ===");
@@ -2270,11 +2095,6 @@ console.log("\n=== the palette is literal, and survives live reapplies ===");
 
   check("the char grid is grey", rgb(chars()) === "#333333", rgb(chars()));
   check(
-    "the readout is white",
-    rgb(layer(fr, "Readout")) === "#ffffff",
-    rgb(layer(fr, "Readout")),
-  );
-  check(
     "the specimens are white",
     layer(fr, "Type Specimens").children.every((n) => rgb(n) === "#ffffff"),
     layer(fr, "Type Specimens").children.map(rgb).join(","),
@@ -2282,8 +2102,7 @@ console.log("\n=== the palette is literal, and survives live reapplies ===");
   check("the cell lines are grey", stroke() === "#666666", stroke());
   check(
     "nothing carries a variable binding any more",
-    !chars().fills[0].boundVariables &&
-      !layer(fr, "Readout").fills[0].boundVariables,
+    !chars().fills[0].boundVariables,
   );
 
   for (let i = 0; i < 5; i++) {
@@ -2295,10 +2114,8 @@ console.log("\n=== the palette is literal, and survives live reapplies ===");
   }
   check(
     "still the same colours after five live reapplies",
-    rgb(chars()) === "#333333" &&
-      rgb(layer(fr, "Readout")) === "#ffffff" &&
-      stroke() === "#666666",
-    [rgb(chars()), rgb(layer(fr, "Readout")), stroke()].join(" "),
+    rgb(chars()) === "#333333" && stroke() === "#666666",
+    [rgb(chars()), stroke()].join(" "),
   );
 
   page.selection = [];
@@ -2338,7 +2155,7 @@ console.log("\n=== a custom frame aspect ===")
 
 console.log("\n=== duplicated layers are reconciled, not multiplied ===")
 {
-  const names = ['Char Grid','Readout','Grid Lines','Type Specimens']
+  const names = ['Char Grid','Grid Lines','Type Specimens']
   const countOf = (fr, n) => fr.children.filter(c => c.name === n).length
   const allSingle = (fr) => names.every(n => countOf(fr, n) === 1)
 
@@ -2382,7 +2199,7 @@ console.log("\n=== duplicated layers are reconciled, not multiplied ===")
     const copy = makeFrame(1920, 1080); page.appendChild(copy)
     copy.setPluginData('dualGrid', orig.getPluginData('dualGrid'))
     for (const n of names) {
-      const node = n === 'Char Grid' || n === 'Readout' ? makeText() : makeFrame(10, 10)
+      const node = n === 'Char Grid' ? makeText() : makeFrame(10, 10)
       node.name = n; copy.appendChild(node)
     }
 
@@ -2413,7 +2230,7 @@ console.log("\n=== duplicated layers are reconciled, not multiplied ===")
     const fr = makeFrame(1920, 1080); page.appendChild(fr); page.selection = [fr]
     await uiHandler({ type:'action', action:'apply', params:P })
     const data = JSON.parse(fr.getPluginData('dualGrid'))
-    data.state = { charGridId: null, readoutId: null, fontProbe: data.state.fontProbe }
+    data.state = { charGridId: null, fontProbe: data.state.fontProbe }
     fr.setPluginData('dualGrid', JSON.stringify(data))
     await uiHandler({ type:'action', action:'remove', params:P })
     check('remove clears generated layers even with no ids stored',
@@ -2970,6 +2787,87 @@ for (const [w, h] of [
   check(
     `${w}x${h}: all inside the frame`,
     kids.every((n) => n.y >= -1 && n.y + n.lineHeight.value <= h + 1),
+  );
+}
+
+console.log("\n=== custom specimen sizes ===");
+{
+  const { fr, pv } = await apply(1920, 1080, {
+    monoSizes: "3",
+    sansSizes: "8, 16",
+  });
+  const kids = layer(fr, "Type Specimens").children;
+  check(
+    "one specimen per asked size, named by it",
+    kids.map((n) => n.name).join(",") === "Mono 3%,Sans 8%,Sans 16%",
+    kids.map((n) => n.name).join(","),
+  );
+  for (const [name, pct] of [
+    ["Mono 3%", 3],
+    ["Sans 8%", 8],
+    ["Sans 16%", 16],
+  ]) {
+    const n = kids.find((k) => k.name === name);
+    const want =
+      Math.max(1, Math.round((1080 * pct) / 100 / pv.cellH)) * pv.cellH;
+    check(
+      `${name} line height ≈ ${pct}% of the frame, snapped to cells`,
+      !!n && Math.abs(n.lineHeight.value - want) < 1e-9,
+      n && n.lineHeight.value.toFixed(2) + " vs " + want.toFixed(2),
+    );
+  }
+  check(
+    "custom baselines still land on cell lines",
+    kids.every((n) => {
+      const emBox = 1.21 * n.fontSize;
+      const base = n.y + (n.lineHeight.value - emBox) / 2 + emBox * 0.8;
+      const steps = (base - pv.rowOffset) / pv.cellH;
+      return Math.abs(steps - Math.round(steps)) < 1e-6;
+    }),
+  );
+
+  // The list is free text: order, duplicates, junk and a stray % are all fine.
+  const messy = await apply(1920, 1080, {
+    sansSizes: "24, 6, x, 6, 12%",
+  });
+  check(
+    "sizes are sorted, deduped, junk dropped",
+    layer(messy.fr, "Type Specimens")
+      .children.map((n) => n.name)
+      .join(",") === SPECIMEN_NAMES.join(","),
+    layer(messy.fr, "Type Specimens")
+      .children.map((n) => n.name)
+      .join(","),
+  );
+
+  // An empty or unusable field falls back to the built-in scale wholesale.
+  const blank = await apply(1920, 1080, { monoSizes: "", sansSizes: "nope" });
+  check(
+    "empty/unusable lists fall back to the defaults",
+    layer(blank.fr, "Type Specimens")
+      .children.map((n) => n.name)
+      .join(",") === SPECIMEN_NAMES.join(","),
+    layer(blank.fr, "Type Specimens")
+      .children.map((n) => n.name)
+      .join(","),
+  );
+
+  // Changing the list reconciles the layers: old sizes are removed, not left
+  // stacked beside the new ones.
+  page.selection = [fr];
+  await uiHandler({
+    type: "params-changed",
+    params: { ...P, monoSizes: "3", sansSizes: "10" },
+    reapply: true,
+  });
+  check(
+    "reapplying a new list replaces the old sizes",
+    layer(fr, "Type Specimens")
+      .children.map((n) => n.name)
+      .join(",") === "Mono 3%,Sans 10%",
+    layer(fr, "Type Specimens")
+      .children.map((n) => n.name)
+      .join(","),
   );
 }
 
